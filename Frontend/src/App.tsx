@@ -1,0 +1,880 @@
+'use client'
+
+import { useMemo, useState, type FormEvent, type ReactNode } from 'react'
+import { MembershipApplication, type Draft } from './MembershipApplication'
+import { EligibilityDialog } from './EligibilityDialog'
+import {
+  ArrowLeft,
+  ArrowRight,
+  ArrowUpRight,
+  Bell,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  CircleHelp,
+  Clock3,
+  FileText,
+  GraduationCap,
+  Globe,
+  Eye,
+  EyeOff,
+  Home,
+  Link2,
+  LogOut,
+  Mail,
+  MapPin,
+  Menu,
+  Phone,
+  Plus,
+  Search,
+  ShieldCheck,
+  UserRound,
+  UsersRound,
+  X,
+} from 'lucide-react'
+
+type Section = 'Overview' | 'My application' | 'My profile' | 'Help & support'
+
+type Membership = 'Computing Graduate' | 'Computing Professional' | 'Computing Fellow' | 'Computing Associate'
+type Application = { id: string; membership: Membership; submitted: string; status: string; step: string; tone: 'teal' | 'amber' | 'navy'; draft?: Draft }
+
+const initialApplications: Application[] = [
+  { id: 'CPC-2026-01482', membership: 'Computing Graduate', submitted: '18 Nov 2026', status: 'In review', step: 'Document verification', tone: 'teal' },
+  { id: 'CPC-2026-00931', membership: 'Computing Professional', submitted: '02 Oct 2026', status: 'Payment required', step: 'Fee challan', tone: 'amber' },
+  { id: 'CPC-2025-00614', membership: 'Computing Graduate', submitted: '14 Aug 2025', status: 'Approved', step: 'Card dispatched', tone: 'navy' },
+]
+
+const navItems: { label: Section; icon: typeof Home }[] = [
+  { label: 'Overview', icon: Home },
+  { label: 'My application', icon: FileText },
+]
+
+const membershipOptions: { name: Membership; short: string; description: string }[] = [
+  { name: 'Computing Graduate', short: 'CG', description: 'For graduates of an accredited computing programme.' },
+  { name: 'Computing Professional', short: 'CP', description: 'For experienced computing professionals.' },
+  { name: 'Computing Fellow', short: 'CF', description: 'For senior leaders and contributors in computing.' },
+  { name: 'Computing Associate', short: 'CA', description: 'For computing associates and industry contributors.' },
+]
+
+const twoDigits = (value: number) => String(value).padStart(2, '0')
+
+const formatCnic = (value: string) => {
+  const digits = value.replace(/\D/g, '').slice(0, 13)
+  if (digits.length > 12) return `${digits.slice(0, 5)}-${digits.slice(5, 12)}-${digits.slice(12)}`
+  if (digits.length > 5) return `${digits.slice(0, 5)}-${digits.slice(5)}`
+  return digits
+}
+
+const nationalities = [
+  'Afghan',
+  'Albanian',
+  'Algerian',
+  'American',
+  'Andorran',
+  'Angolan',
+  'Antiguan/Barbudan',
+  'Argentine',
+  'Armenian',
+  'Australian',
+  'Austrian',
+  'Azerbaijani',
+  'Bahamian',
+  'Bahraini',
+  'Bangladeshi',
+  'Barbadian',
+  'Belarusian',
+  'Belgian',
+  'Belizean',
+  'Beninese',
+  'Bhutanese',
+  'Bolivian',
+  'Bosnian/Herzegovinian',
+  'Botswanan',
+  'Brazilian',
+  'British',
+  'Bruneian',
+  'Bulgarian',
+  'Burkinabé',
+  'Burmese',
+  'Burundian',
+  'Cambodian',
+  'Cameroonian',
+  'Canadian',
+  'Cape Verdean',
+  'Central African',
+  'Chadian',
+  'Chilean',
+  'Chinese',
+  'Colombian',
+  'Comoran',
+  'Congolese (DR Congo)',
+  'Congolese (Republic of the Congo)',
+  'Costa Rican',
+  'Croatian',
+  'Cuban',
+  'Cypriot',
+  'Czech',
+  'Danish',
+  'Djiboutian',
+  'Dominican (Dominica)',
+  'Dominican (Dominican Republic)',
+  'Dutch',
+  'Ecuadorian',
+  'Egyptian',
+  'Emirati',
+  'Equatorial Guinean',
+  'Eritrean',
+  'Estonian',
+  'Eswatini (Swazi)',
+  'Ethiopian',
+  'Fijian',
+  'Filipino',
+  'Finnish',
+  'French',
+  'Gabonese',
+  'Gambian',
+  'Georgian',
+  'German',
+  'Ghanaian',
+  'Greek',
+  'Grenadian',
+  'Guatemalan',
+  'Guinean',
+  'Guinea-Bissauan',
+  'Guyanese',
+  'Haitian',
+  'Honduran',
+  'Hungarian',
+  'Icelandic',
+  'Indian',
+  'Indonesian',
+  'Iranian',
+  'Iraqi',
+  'Irish',
+  'Israeli',
+  'Italian',
+  'Ivorian',
+  'Jamaican',
+  'Japanese',
+  'Jordanian',
+  'Kazakh',
+  'Kenyan',
+  'Kittitian/Nevisian',
+  'Kiribati (I-Kiribati)',
+  'Kosovar',
+  'Kuwaiti',
+  'Kyrgyz',
+  'Lao',
+  'Latvian',
+  'Lebanese',
+  'Liberian',
+  'Libyan',
+  'Liechtensteiner',
+  'Lithuanian',
+  'Luxembourgish',
+  'Malagasy',
+  'Malawian',
+  'Malaysian',
+  'Maldivian',
+  'Malian',
+  'Maltese',
+  'Marshallese',
+  'Mauritanian',
+  'Mauritian',
+  'Mexican',
+  'Micronesian',
+  'Moldovan',
+  'Monégasque',
+  'Mongolian',
+  'Montenegrin',
+  'Moroccan',
+  'Mosotho (Lesotho)',
+  'Mozambican',
+  'Namibian',
+  'Nauruan',
+  'Nepalese',
+  'New Zealander',
+  'Nicaraguan',
+  'Nigerian',
+  'Nigerien',
+  'North Korean',
+  'North Macedonian',
+  'Norwegian',
+  'Omani',
+  'Pakistani',
+  'Palauan',
+  'Palestinian',
+  'Panamanian',
+  'Papua New Guinean',
+  'Paraguayan',
+  'Peruvian',
+  'Polish',
+  'Portuguese',
+  'Qatari',
+  'Romanian',
+  'Russian',
+  'Rwandan',
+  'Saint Lucian',
+  'Salvadoran',
+  'Samoan',
+  'San Marinese',
+  'São Toméan',
+  'Saudi',
+  'Senegalese',
+  'Serbian',
+  'Seychellois',
+  'Sierra Leonean',
+  'Singaporean',
+  'Slovak',
+  'Slovenian',
+  'Solomon Islander',
+  'Somali',
+  'South African',
+  'South Korean',
+  'South Sudanese',
+  'Spanish',
+  'Sri Lankan',
+  'Sudanese',
+  'Surinamese',
+  'Swedish',
+  'Swiss',
+  'Syrian',
+  'Taiwanese',
+  'Tajik',
+  'Tanzanian',
+  'Thai',
+  'Timorese',
+  'Togolese',
+  'Tongan',
+  'Trinidadian/Tobagonian',
+  'Tunisian',
+  'Turkish',
+  'Turkmen',
+  'Tuvaluan',
+  'Ugandan',
+  'Ukrainian',
+  'Uruguayan',
+  'Uzbek',
+  'Vanuatuan',
+  'Vatican',
+  'Venezuelan',
+  'Vietnamese',
+  'Vincentian',
+  'Yemeni',
+  'Zambian',
+  'Zimbabwean',
+]
+
+function App() {
+  const [section, setSection] = useState<Section>('Overview')
+  const [hasEnteredPortal, setHasEnteredPortal] = useState(false)
+  const [entryMode, setEntryMode] = useState<'login' | 'signup'>('login')
+  const [applications, setApplications] = useState(initialApplications)
+  const [activeMembership, setActiveMembership] = useState<Membership | null>(null)
+  const [activeApplicationId, setActiveApplicationId] = useState<string | null>(null)
+  const [drafts, setDrafts] = useState<Partial<Record<Membership, Draft>>>({})
+  const [profileData, setProfileData] = useState<Draft>({})
+  const [search, setSearch] = useState('')
+  const [notificationsOpen, setNotificationsOpen] = useState(false)
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false)
+  const [mobileNavOpen, setMobileNavOpen] = useState(false)
+  const [notice, setNotice] = useState('')
+  const [showDraftNotice, setShowDraftNotice] = useState(true)
+  const [eligibilityMembership, setEligibilityMembership] = useState<'Computing Graduate' | 'Computing Professional' | 'Computing Associate' | null>(null)
+  const activeApplication = applications.find((application) => application.id === activeApplicationId)
+
+  const stats = useMemo(() => ({
+    total: applications.length,
+    inProgress: applications.filter((item) => item.status !== 'Approved').length,
+    needsAction: applications.filter((item) => item.status === 'Payment required').length,
+    awarded: applications.filter((item) => item.status === 'Approved').length,
+  }), [applications])
+
+  const filteredMembershipOptions = useMemo(() => {
+    const query = search.trim().toLowerCase()
+    if (!query) return membershipOptions
+    return membershipOptions.filter((item) => item.name.toLowerCase().includes(query))
+  }, [search])
+
+  const navigate = (nextSection: Section, allowApplicationEntry = false) => {
+    if (nextSection === 'My application' && !activeMembership && !allowApplicationEntry) return
+    setSection(nextSection)
+    setMobileNavOpen(false)
+    setSearch('')
+  }
+
+  const applyFor = (membership: Membership) => {
+    const submittedApplication = applications.find((application) => application.membership === membership && application.draft)
+    setActiveMembership(membership)
+    setActiveApplicationId(submittedApplication?.id ?? null)
+    if (!submittedApplication) {
+      setDrafts((current) => ({
+        ...current,
+        [membership]: {
+          fullName: profileData.fullName ?? '',
+          fatherName: profileData.fatherName ?? profileData.fatherOrSpouseName ?? '',
+          cnic: profileData.cnic || profileData.passport || '',
+          phone: profileData.phone ?? '',
+          email: profileData.email ?? '',
+          nationality: profileData.nationality ?? '',
+          ...(current[membership] ?? {}),
+        },
+      }))
+    }
+    setNotice('')
+    navigate('My application', true)
+  }
+
+  const updateApplicationDraft = (membership: Membership, next: Draft) => {
+    setDrafts((current) => ({ ...current, [membership]: next }))
+    setProfileData((current) => ({ ...current, ...next }))
+  }
+
+  const submitApplication = () => {
+    if (!activeMembership) return
+    const id = `CPC-2026-${String(Math.floor(Math.random() * 80000) + 10000)}`
+    const submittedDraft = { ...(drafts[activeMembership] ?? {}) }
+    setApplications((current) => [{ id, membership: activeMembership, submitted: 'Today', status: 'In review', step: 'Document verification', tone: 'teal', draft: submittedDraft }, ...current])
+    setActiveApplicationId(id)
+    setSection('Overview')
+    setNotice(`Application ${id} has been submitted. The council will review your documents next.`)
+    window.scrollTo({ top: 0 })
+  }
+
+  const logOut = () => {
+    setHasEnteredPortal(false)
+    setEntryMode('login')
+    setSection('Overview')
+    setActiveMembership(null)
+    setActiveApplicationId(null)
+    setDrafts({})
+    setProfileData({})
+    setNotice('')
+    setSearch('')
+    setNotificationsOpen(false)
+    setProfileMenuOpen(false)
+  }
+
+  if (!hasEnteredPortal) {
+    return <EntryScreen mode={entryMode} onModeChange={setEntryMode} onContinue={(formData) => {
+      if (entryMode === 'signup') {
+        setProfileData((current) => ({
+          ...current,
+          fullName: String(formData.get('name') ?? ''),
+          fatherOrSpouseName: String(formData.get('fatherOrSpouseName') ?? ''),
+          phone: String(formData.get('phone') ?? ''),
+          email: String(formData.get('email') ?? ''),
+          cnic: String(formData.get('cnic') ?? ''),
+          passport: String(formData.get('passport') ?? ''),
+          nationality: String(formData.get('nationality') ?? ''),
+        }))
+      } else {
+        setProfileData((current) => ({ ...current, email: String(formData.get('email') ?? '') }))
+      }
+      setHasEnteredPortal(true)
+    }} />
+  }
+
+  return (
+  <div className="portal-shell">
+  {eligibilityMembership && <EligibilityDialog membership={eligibilityMembership} onClose={() => setEligibilityMembership(null)} onAgree={(details) => {
+    if (!eligibilityMembership) return
+    const membership = eligibilityMembership
+    setEligibilityMembership(null)
+    if (membership === 'Computing Graduate' && details) {
+      setProfileData((current) => ({
+        ...current,
+        nceacAccredited: details.nceacAccredited ? 'yes' : 'no',
+        ugInstitute: details.universityName,
+        ugProgram: details.programName,
+        ugIntakeYear: details.batch,
+        ugIntakeSession: details.session,
+      }))
+      setDrafts((current) => ({
+        ...current,
+        [membership]: {
+          ...(current[membership] ?? {}),
+          nceacAccredited: details.nceacAccredited ? 'yes' : 'no',
+          ugInstitute: details.universityName,
+          ugProgram: details.programName,
+          ugIntakeYear: details.batch,
+          ugIntakeSession: details.session,
+        },
+      }))
+    }
+    applyFor(membership)
+  }} />}
+      <aside className={`sidebar ${mobileNavOpen ? 'sidebar-open' : ''}`}>
+        <a className="brand" href="#overview" onClick={() => navigate('Overview')} aria-label="CPRS home">
+          <img className="brand-logo" src="https://hebbkx1anhila5yf.public.blob.vercel-storage.com/NCEAC-TZGfqW4SZBQQKaPQ3qAdOnU2fiBs1A.png" alt="NCEAC — Higher Education Commission" />
+          <span className="brand-copy"><strong>CPRS</strong><small>COMPUTING PROFESSIONALS<br />REGISTRATION SYSTEM</small></span>
+        </a>
+        <div className="sidebar-label">WORKSPACE</div>
+        <nav className="primary-nav" aria-label="Main navigation">
+          {navItems.map(({ label, icon: Icon }) => (
+            <button key={label} className={`nav-item ${section === label ? 'active' : ''}`} disabled={label === 'My application' && !activeMembership} onClick={() => navigate(label)}>
+              <Icon size={18} strokeWidth={1.8} /><span>{label}</span>
+            </button>
+          ))}
+        </nav>
+        <div className="sidebar-divider" />
+        <button className={`nav-item ${section === 'Help & support' ? 'active' : ''}`} onClick={() => navigate('Help & support')}>
+          <CircleHelp size={18} strokeWidth={1.8} /><span>Help & support</span>
+        </button>
+        <div className="sidebar-bottom">
+          <div className="support-card">
+            <div className="support-icon"><ShieldCheck size={18} /></div>
+            <strong>Need a hand?</strong>
+            <p>Our registration team is here to help.</p>
+            <button onClick={() => navigate('Help & support')}>Visit help centre <ArrowRight size={14} /></button>
+          </div>
+          <button className="user-profile" onClick={() => navigate('My profile')}>
+            <span className="avatar">AK</span><span className="user-meta"><strong>Ahmed Khan</strong><small>Demo applicant</small></span><ChevronDown size={16} className="user-chevron" />
+          </button>
+        </div>
+      </aside>
+
+      {mobileNavOpen && <button className="mobile-scrim" aria-label="Close navigation" onClick={() => setMobileNavOpen(false)} />}
+
+      <main className="main-area">
+        <header className="topbar">
+          <button className="mobile-menu" aria-label="Open navigation" onClick={() => setMobileNavOpen(true)}><Menu size={21} /></button>
+          <div className="breadcrumbs"><span>Applicant portal</span><ChevronRight size={14} /><strong>{section}</strong></div>
+          <div className="topbar-actions">
+            <div className="search-box"><Search size={16} /><input aria-label="Search memberships" placeholder="Search memberships..." value={search} onChange={(event) => { setSearch(event.target.value); setSection('Overview'); setMobileNavOpen(false) }} /><kbd>⌘ K</kbd></div>
+            <div className="notification-wrap">
+              <button className={`icon-button ${notificationsOpen ? 'icon-button-active' : ''}`} aria-label="Notifications" aria-expanded={notificationsOpen} onClick={() => setNotificationsOpen((value) => !value)}><Bell size={18} /><i /></button>
+              {notificationsOpen && <div className="notification-popover"><div className="popover-heading"><strong>Notifications</strong><span>2 new</span></div><div className="notification-item"><span className="notification-dot" /><div><strong>Documents under review</strong><p>Your CG application is being checked.</p><small>2 hours ago</small></div></div><div className="notification-item"><span className="notification-dot muted-dot" /><div><strong>Fee challan required</strong><p>Action needed on your CP application.</p><small>Yesterday</small></div></div><button className="popover-link" disabled={!activeMembership} onClick={() => { setNotificationsOpen(false); navigate('My application') }}>View applications <ArrowRight size={14} /></button></div>}
+            </div>
+            <div className="profile-menu-wrap">
+              <button className="topbar-avatar" aria-label="Open profile menu" aria-haspopup="menu" aria-expanded={profileMenuOpen} onClick={() => setProfileMenuOpen((open) => !open)}>AK</button>
+              {profileMenuOpen && (
+                <div className="profile-popover" role="menu">
+                  <button type="button" role="menuitem" onClick={() => { setProfileMenuOpen(false); navigate('My profile') }}><UserRound size={16} /> My profile</button>
+                  <button type="button" role="menuitem" onClick={logOut}><LogOut size={16} /> Log out</button>
+                </div>
+              )}
+            </div>
+          </div>
+        </header>
+
+        <div className="page-content">
+          {section === 'Overview' && (
+            <>
+            <div className="welcome-banner">
+              <div className="welcome-banner-copy">
+                <span>APPLICANT PORTAL</span>
+                <h1>Welcome back,<br /><strong>Ahmed Khan</strong></h1>
+                <p>Your journey towards professional recognition continues.</p>
+              </div>
+              <button className="button-primary" onClick={() => document.getElementById('pathways-title')?.parentElement?.scrollIntoView({ behavior: 'smooth' })}><Plus size={17} /> Start an application</button>
+            </div>
+
+            {notice && <div className="inline-notice" role="status"><CheckCircle2 size={18} />{notice}<button onClick={() => setNotice('')} aria-label="Dismiss"><X size={15} /></button></div>}
+
+            {showDraftNotice && (
+              <div className="inline-notice" role="status">
+                <CheckCircle2 size={18} />Your application draft is ready. Complete the required details to submit it for review.
+                <button aria-label="Dismiss notice" onClick={() => setShowDraftNotice(false)}><X size={15} /></button>
+              </div>
+            )}
+
+            <div className="metric-grid">
+              <div className="metric-card">
+                <span className="metric-top"><span className="metric-icon"><FileText size={17} /></span><span className="metric-label">Total applications</span></span>
+                <span className="metric-value">{twoDigits(stats.total)}</span>
+                <span className="metric-detail">Across all membership types</span>
+                <span className="metric-trend"><CheckCircle2 size={12} /> Demo records</span>
+              </div>
+              <div className="metric-card">
+                <span className="metric-top"><span className="metric-icon"><Clock3 size={17} /></span><span className="metric-label">In progress</span></span>
+                <span className="metric-value">{twoDigits(stats.inProgress)}</span>
+                <span className="metric-detail">Applications being processed</span>
+                <span className="metric-trend attention"><ArrowUpRight size={12} className="trend-down" /> {stats.needsAction} needs your action</span>
+              </div>
+              <div className="metric-card">
+                <span className="metric-top"><span className="metric-icon"><CheckCircle2 size={17} /></span><span className="metric-label">Memberships awarded</span></span>
+                <span className="metric-value">{twoDigits(stats.awarded)}</span>
+                <span className="metric-detail">Registration successfully issued</span>
+                <span className="metric-trend"><CheckCircle2 size={12} /> Active membership</span>
+              </div>
+            </div>
+
+            <section aria-labelledby="pathways-title">
+              <h2 id="pathways-title" className="sr-only">Membership pathways</h2>
+              <div className="forest-grid">
+                {filteredMembershipOptions.map((item) => (
+                  <article key={item.short} className="forest-card">
+                    <span className="forest-code" aria-hidden="true">{item.short}</span>
+                    <h2>{item.name}</h2>
+                    <p>{item.description}</p>
+                    <button className="forest-button" onClick={() => {
+                      if (applications.some((application) => application.membership === item.name && application.draft)) {
+                        applyFor(item.name)
+                      } else if (item.name === 'Computing Graduate' || item.name === 'Computing Professional' || item.name === 'Computing Associate') {
+                        setEligibilityMembership(item.name)
+                      } else {
+                        applyFor(item.name)
+                      }
+                    }}>{applications.some((application) => application.membership === item.name && application.draft) ? 'View submitted application' : 'Apply for this membership'} <ArrowRight size={15} /></button>
+                  </article>
+                ))}
+              </div>
+              {filteredMembershipOptions.length === 0 && (
+                <div className="empty-state"><Search size={20} /><strong>No matching membership types</strong><span>Search for Computing Graduate, Computing Professional, Computing Fellow, or Computing Associate.</span></div>
+              )}
+            </section>
+            </>
+          )}
+
+          {section === 'My application' && activeMembership && <>
+            <div className="welcome-row"><div><div className="eyebrow">MEMBERSHIP APPLICATION</div><h1>{activeMembership}</h1><p>{activeApplication?.membership === activeMembership ? 'This submitted application is available in view-only mode.' : 'Complete each step below. You can go back and edit any completed step before submitting.'}</p></div></div>
+            {activeMembership === 'Computing Graduate' || activeMembership === 'Computing Associate' || activeMembership === 'Computing Professional'
+              ? <MembershipApplication key={`${activeMembership}-${activeApplication?.id ?? 'draft'}`} membership={activeMembership} draft={activeApplication?.membership === activeMembership ? activeApplication.draft ?? {} : drafts[activeMembership] ?? {}} readOnly={activeApplication?.membership === activeMembership} onChange={(next) => updateApplicationDraft(activeMembership, next)} onCancel={() => { setActiveMembership(null); setActiveApplicationId(null); navigate('Overview') }} onSubmit={submitApplication} />
+              : <div className="panel portal-pending"><span className="support-icon"><GraduationCap size={19} /></span><h2>{activeMembership} portal</h2><p>This membership application is being set up. The Computing Graduate, Computing Professional, and Computing Associate portals are available now.</p><div className="portal-pending-actions"><button className="button-secondary" onClick={() => { setActiveMembership(null); navigate('Overview') }}><ArrowLeft size={15} /> Back to overview</button><button className="button-primary" onClick={() => applyFor('Computing Professional')}>Apply as Computing Professional <ArrowRight size={15} /></button></div></div>}
+          </>}
+
+          {section === 'My profile' && <ProfileView profile={profileData} onSave={(email, phone) => {
+            setProfileData((current) => ({ ...current, email, phone }))
+            setDrafts((current) => {
+              const next = { ...current }
+              const memberships: Membership[] = ['Computing Graduate', 'Computing Professional', 'Computing Fellow', 'Computing Associate']
+              memberships.forEach((membership) => {
+                const draft = next[membership]
+                if (draft) next[membership] = { ...draft, email, phone }
+              })
+              return next
+            })
+            setNotice('Your email and phone number have been updated.')
+          }} notice={notice} onDismiss={() => setNotice('')} />}
+          {section === 'Help & support' && <HelpView />}
+        </div>
+        <ContactDetailsFooter onNavigate={navigate} />
+      </main>
+
+    </div>
+  )
+}
+
+function EntryScreen({ mode, onModeChange, onContinue }: { mode: 'login' | 'signup'; onModeChange: (mode: 'login' | 'signup') => void; onContinue: (formData: FormData) => void }) {
+  const isSignup = mode === 'signup'
+  const [signupChoiceOpen, setSignupChoiceOpen] = useState(false)
+  const [signupNationality, setSignupNationality] = useState<'Pakistani' | 'Foreigner' | null>(null)
+  const [showPassword, setShowPassword] = useState(false)
+  const [cnic, setCnic] = useState('')
+  const [disclaimerAccepted, setDisclaimerAccepted] = useState(false)
+
+  return (
+    <main className="entry-screen">
+      <section className="entry-intro" aria-label="CPRS introduction">
+        <a className="entry-brand" href="#home" aria-label="CPRS home">
+          <img src="https://hebbkx1anhila5yf.public.blob.vercel-storage.com/NCEAC-TZGfqW4SZBQQKaPQ3qAdOnU2fiBs1A.png" alt="NCEAC — Higher Education Commission" />
+          <span><strong>CPRS</strong><small>COMPUTING PROFESSIONALS<br />REGISTRATION SYSTEM</small></span>
+        </a>
+        <div className="entry-message">
+          <span className="entry-kicker">HIGHER EDUCATION COMMISSION</span>
+          <h1>Your professional journey, <em>recognized.</em></h1>
+          <p>Manage your computing professional registration, membership applications, and profile in one place.</p>
+          <div className="entry-feature"><ShieldCheck size={18} /><span>One clear place to follow every step of your registration.</span></div>
+        </div>
+        <span className="entry-footer">CPRS <i>·</i> Applicant portal</span>
+      </section>
+      <section className="entry-form-wrap">
+        {signupChoiceOpen && (
+          <div className="entry-choice-backdrop" onClick={() => setSignupChoiceOpen(false)}>
+            <div className="entry-choice-dialog" role="dialog" aria-modal="true" aria-labelledby="signup-choice-title" onClick={(event) => event.stopPropagation()}>
+              <span className="entry-form-kicker">CREATE YOUR ACCOUNT</span>
+              <h2 id="signup-choice-title">Choose your account type</h2>
+              <p>Select the option that applies to you.</p>
+              <button type="button" className="entry-choice-option" onClick={() => {
+                setSignupNationality('Pakistani')
+                setCnic('')
+                setDisclaimerAccepted(false)
+                setShowPassword(false)
+                setSignupChoiceOpen(false)
+                onModeChange('signup')
+              }}>1. Pakistani <ArrowRight size={16} /></button>
+              <button type="button" className="entry-choice-option" onClick={() => {
+                setSignupNationality('Foreigner')
+                setCnic('')
+                setDisclaimerAccepted(false)
+                setShowPassword(false)
+                setSignupChoiceOpen(false)
+                onModeChange('signup')
+              }}>2. Foreigner <ArrowRight size={16} /></button>
+              <button type="button" className="entry-choice-cancel" onClick={() => setSignupChoiceOpen(false)}>Cancel</button>
+            </div>
+          </div>
+        )}
+        <form className={`entry-form ${isSignup ? 'entry-form-scrollable' : ''}`} onSubmit={(event) => { event.preventDefault(); onContinue(new FormData(event.currentTarget)) }}>
+          <span className="entry-form-kicker">APPLICANT PORTAL</span>
+          <h2>{isSignup ? 'Create your account' : 'Welcome back'}</h2>
+          <p className="entry-form-description">{isSignup ? 'Enter your details to continue to the portal.' : 'Sign in to continue to your registration workspace.'}</p>
+          <div className="entry-fields">
+            {isSignup && (
+              <>
+                <label className="entry-field">Name<input name="name" autoComplete="name" placeholder="Your full name" required /></label>
+                <label className="entry-field">Father's name<input name="fatherOrSpouseName" autoComplete="off" placeholder="Father's full name" required /></label>
+                <label className="entry-field">Number<input name="phone" type="tel" autoComplete="tel" placeholder="+92 300 0000000" required /></label>
+                {signupNationality === 'Foreigner' ? (
+                  <>
+                    <label className="entry-field">Passport number<input name="passport" autoComplete="off" required /></label>
+                    <label className="entry-field">Nationality
+                      <select name="nationality" defaultValue="" required>
+                        <option value="" disabled>Select nationality</option>
+                        {nationalities.map((nationality) => <option key={nationality}>{nationality}</option>)}
+                      </select>
+                    </label>
+                  </>
+                ) : (
+                  <label className="entry-field">CNIC<input name="cnic" inputMode="numeric" autoComplete="off" placeholder="00000-0000000-0" value={cnic} onChange={(event) => setCnic(formatCnic(event.target.value))} required /></label>
+                )}
+              </>
+            )}
+            <label className="entry-field">Email address<input name="email" type="email" autoComplete="email" placeholder="name@example.com" required /></label>
+            <label className="entry-field">Password
+              <span className="entry-password-input">
+                <input name="password" type={showPassword ? 'text' : 'password'} autoComplete={isSignup ? 'new-password' : 'current-password'} placeholder="Enter your password" required />
+                <button className="entry-password-toggle" type="button" aria-label={showPassword ? 'Hide password' : 'Show password'} aria-pressed={showPassword} onClick={() => setShowPassword((visible) => !visible)}>
+                  {showPassword ? <EyeOff size={19} aria-hidden="true" /> : <Eye size={19} aria-hidden="true" />}
+                </button>
+              </span>
+            </label>
+          </div>
+          {!isSignup && <button className="entry-forgot" type="button">Forgot password?</button>}
+          {isSignup && (
+            <section className="signup-disclaimer" aria-labelledby="signup-disclaimer-title">
+              <h3 id="signup-disclaimer-title">Disclaimer</h3>
+              <label>
+                <input type="checkbox" name="disclaimerConsent" checked={disclaimerAccepted} onChange={(event) => setDisclaimerAccepted(event.target.checked)} required />
+                <span>
+                  <span>I Agree all given information is correct &amp; authentic. NCEAC has rights to cancel membership &amp; ban for future and also rights to take legal action on identity stealing.</span>
+                  <span>I Agree NCEAC has rights to share your information with HEC, universities and Industries.</span>
+                </span>
+              </label>
+            </section>
+          )}
+          <button className="entry-submit" type="submit" disabled={isSignup && !disclaimerAccepted}>{isSignup ? 'Create account' : 'Sign in'} <ArrowRight size={16} /></button>
+          <p className="entry-switch">{isSignup ? 'Already have an account?' : 'New to CPRS?'} <button type="button" onClick={() => {
+            if (isSignup) {
+              setSignupNationality(null)
+              setDisclaimerAccepted(false)
+              setCnic('')
+              setShowPassword(false)
+              onModeChange('login')
+            } else {
+              setSignupChoiceOpen(true)
+            }
+          }}>{isSignup ? 'Sign in' : 'Create an account'}</button></p>
+          <p className="entry-demo-note">Frontend workflow preview — forms continue to the portal without authenticating or saving your details.</p>
+        </form>
+      </section>
+    </main>
+  )
+}
+
+function ContactDetailsFooter({ onNavigate }: { onNavigate: (section: Section) => void }) {
+  return (
+    <footer className="contact-details-footer">
+      <div className="footer-brand">
+        <div className="footer-brand-lockup">
+          <img src="https://hebbkx1anhila5yf.public.blob.vercel-storage.com/NCEAC-TZGfqW4SZBQQKaPQ3qAdOnU2fiBs1A.png" alt="" />
+          <div><strong>CPRS</strong><span>Computing Professionals<br />Registration System</span></div>
+        </div>
+      </div>
+      <div className="footer-quick-links">
+        <h2><Link2 size={16} /> Quick Links</h2>
+        <nav aria-label="Footer navigation">
+          <button type="button" onClick={() => onNavigate('Overview')}>Overview</button>
+          <button type="button" onClick={() => onNavigate('My profile')}>My profile</button>
+          <button type="button" onClick={() => onNavigate('Help & support')}>Help &amp; support</button>
+        </nav>
+      </div>
+      <div className="footer-contact">
+        <h2><Mail size={16} /> Contact Us</h2>
+        <address><MapPin size={15} /><span>NCEAC Secretariat, Room No. 14-015, N-Block, HEC, H-8/1, Islamabad, Pakistan</span></address>
+        <a href="mailto:info@nceac.org.pk"><Mail size={15} /> info@nceac.org.pk</a>
+        <a href="https://www.nceac.org.pk" target="_blank" rel="noreferrer"><Globe size={15} /> www.nceac.org.pk</a>
+        <a href="tel:+9251908027712"><Phone size={15} /> 051-90802771-2</a>
+      </div>
+      <div className="footer-developers">
+        <h2><Mail size={16} /> Developers&apos; Contact</h2>
+        <a href="mailto:areebanaeem267@gmail.com">areebanaeem267@gmail.com</a>
+        <a href="mailto:mominaishtiaq061@gmail.com">mominaishtiaq061@gmail.com</a>
+      </div>
+      <svg className="footer-skyline" viewBox="0 0 240 100" fill="none" aria-hidden="true">
+        <path d="M4 94h232M12 94V58h24v36m-18-36V45h12v13m-8-13V32h4v13m-8 22h4m6 0h4m-10 9h4m6 0h4M45 94V70h20v24m-15-24V54h10v16m-7-16V40h4v14m-8 29h4m6 0h4M74 94V48h25v46m-19-46V35h13v13m-9-13V23h5v12m-10 34h5m8 0h5m-18 10h5m8 0h5M108 94V62h18v32m-13-32V50h8v12m-8 25h4m6 0h4M136 94V42h26v52m-19-52V29h12v13m-8-13V17h4v12m-11 38h5m8 0h5m-18 10h5m8 0h5M171 94V57h20v37m-15-37V44h10v13m-7-13V34h4v10m-9 24h4m6 0h4m-10 9h4m6 0h4M198 94V48h24v46m-18-46V34h12v14m-8-14V22h4v12m-10 36h5m7 0h5m-17 10h5m7 0h5" stroke="currentColor" strokeWidth="1.2" />
+      </svg>
+    </footer>
+  )
+}
+
+function ProfileView({ profile, onSave, notice, onDismiss }: { profile: Draft; onSave: (email: string, phone: string) => void; notice: string; onDismiss: () => void }) {
+  const [email, setEmail] = useState(profile.email ?? '')
+  const [phone, setPhone] = useState(profile.phone ?? '')
+  const profileValue = (...keys: string[]) => keys.map((key) => profile[key]?.trim()).find(Boolean) ?? '—'
+  const profileAddress = (...keys: string[]) => {
+    const values = keys.map((key) => profile[key]?.trim()).filter((value): value is string => Boolean(value))
+    return values.length ? values.join(', ') : '—'
+  }
+  const profilePercentage = (obtainedKey: string, totalKey: string) => {
+    const obtained = Number(profile[obtainedKey])
+    const total = Number(profile[totalKey])
+    if (!profile[obtainedKey] || !total || obtained < 0 || obtained > total) return '—'
+    return `${((obtained / total) * 100).toFixed(2)}%`
+  }
+  const cpEducationDetails = profile.cpEducationRoute === 'BS' ? [
+    ['BS university / institute', profileValue('cpBsInstitute')],
+    ['BS program', profileValue('cpBsProgram')],
+    ['BS completion year', profileValue('cpBsPassingYear')],
+    ['University accreditation status (temporary manual check)', profileValue('cpUniversityAccredited')],
+    ['BS transcript file', profileValue('cpBsTranscript')],
+    ['BS degree certificate file', profileValue('cpBsDegree')],
+  ] : profile.cpEducationRoute === 'BA' ? [
+    ['BA university / institute', profileValue('cpBaInstitute')],
+    ['BA program', profileValue('cpBaProgram')],
+    ['BA completion year', profileValue('cpBaPassingYear')],
+    ['BA transcript file', profileValue('cpBaTranscript')],
+    ['BA degree certificate file', profileValue('cpBaDegree')],
+    ['Master’s university / institute', profileValue('cpMastersInstitute')],
+    ['Master’s program', profileValue('cpMastersProgram')],
+    ['Master’s completion year', profileValue('cpMastersPassingYear')],
+    ['Master’s transcript file', profileValue('cpMastersTranscript')],
+    ['Master’s degree certificate file', profileValue('cpMastersDegree')],
+  ] : []
+  const cpDetails = profile.cpEducationRoute ? [
+    ['CP qualification route', profileValue('cpEducationRoute')],
+    ...cpEducationDetails,
+    ['PCE passed', profileValue('cpPcePassed')],
+    ['CP experience letter file', profileValue('cpExperienceLetter')],
+    ['PCE result file', profileValue('cpPceResult')],
+    ['HEC-attested degree file', profileValue('cpHecAttestedDegree')],
+  ] : []
+  const professionalDetails = [
+    ['Highest computing qualification', profileValue('ugProgram')],
+    ['Institute', profileValue('ugInstitute')],
+    ...cpDetails,
+    ['Institute type', profileValue('ugInstituteType')],
+    ['Admission year', profileValue('ugIntakeYear')],
+    ['Admission session', profileValue('ugIntakeSession')],
+    ['Passing year', profileValue('ugPassingYear')],
+    ['CGPA', profileValue('ugObtainedCgpa', 'ugTotalCgpa') === '—' ? '—' : `${profileValue('ugObtainedCgpa')} / ${profileValue('ugTotalCgpa')}`],
+    ['HEC-attested degree', profileValue('ugHecAttested')],
+    ['HEC ticket number', profileValue('ugTicketNumber')],
+    ['NCEAC-accredited university', profileValue('nceacAccredited')],
+    ['Matric / O-Level certification', profileValue('matricCertification')],
+    ['Matric / O-Level board', profileValue('matricBoard')],
+    ['Matric / O-Level passing year', profileValue('matricYear')],
+    ['Matric / O-Level marks', profileValue('matricObtained', 'matricTotal') === '—' ? '—' : `${profileValue('matricObtained')} / ${profileValue('matricTotal')}`],
+    ['Matric / O-Level percentage', profilePercentage('matricObtained', 'matricTotal')],
+    ['Matric / O-Level certificate file', profileValue('matricCertificate')],
+    ['Intermediate / A-Level certification', profileValue('interCertification')],
+    ['Intermediate / A-Level board', profileValue('interBoard')],
+    ['Intermediate first-year passing year', profileValue('interPart1Year')],
+    ['Intermediate second-year passing year', profileValue('interPart2Year')],
+    ['Intermediate / A-Level marks', profileValue('interObtained', 'interTotal') === '—' ? '—' : `${profileValue('interObtained')} / ${profileValue('interTotal')}`],
+    ['Intermediate / A-Level percentage', profilePercentage('interObtained', 'interTotal')],
+    ['Intermediate / A-Level marksheet file', profileValue('interMarksheet')],
+    ['Intermediate / A-Level certificate file', profileValue('interCertificate')],
+    ['Transcript file — page 1', profileValue('ugTranscript1')],
+    ['Transcript file — page 2', profileValue('ugTranscript2')],
+    ['Degree file', profileValue('ugDegree')],
+    ['Currently employed', profileValue('employed')],
+    ['Employer', profileValue('empEmployer')],
+    ['Designation', profileValue('empDesignation')],
+    ['Experience (years)', profileValue('empYears')],
+    ['Employment type', profileValue('empType')],
+    ['Work contact number', profileValue('empContact')],
+    ['Minimum salary', profileValue('empMinSalary')],
+    ['Maximum salary', profileValue('empMaxSalary')],
+    ['Joining date', profileValue('empJoining')],
+    ['Leaving date', profileValue('empLeaving')],
+    ['Final year project', profileValue('fypTitle')],
+  ]
+
+  return (
+    <>
+      <div className="welcome-row">
+        <div><div className="eyebrow">APPLICANT WORKSPACE</div><h1>My profile</h1><p>Your application details are shown here. Only your email and phone number can be changed.</p></div>
+      </div>
+      {notice && <div className="inline-notice" role="status"><CheckCircle2 size={18} />{notice}<button onClick={onDismiss} aria-label="Dismiss"><X size={15} /></button></div>}
+      <div className="profile-layout profile-layout-single">
+        <form className="panel profile-view-panel" onSubmit={(event) => { event.preventDefault(); onSave(email, phone) }}>
+          <div className="panel-heading"><div><h2>Personal information</h2><p>Details entered in your account and application forms.</p></div><button className="button-primary" type="submit"><Check size={16} /> Save contact details</button></div>
+          <dl className="profile-details">
+            <div><dt>Name</dt><dd>{profileValue('fullName')}</dd></div>
+            <div><dt>Father's name</dt><dd>{profileValue('fatherName', 'fatherOrSpouseName')}</dd></div>
+            <div><dt>Spouse&apos;s name</dt><dd>{profileValue('spouseName')}</dd></div>
+            <div><dt>Mother&apos;s name</dt><dd>{profileValue('motherName')}</dd></div>
+            <div><dt>CNIC / passport number</dt><dd>{profileValue('cnic', 'passport')}</dd></div>
+            <div><dt>Nationality</dt><dd>{profileValue('nationality')}</dd></div>
+            <div><dt>Date of birth</dt><dd>{profileValue('dob')}</dd></div>
+            <div><dt>Gender</dt><dd>{profileValue('gender')}</dd></div>
+            <div><dt>Religion</dt><dd>{profileValue('religion')}</dd></div>
+            <div><dt>Marital status</dt><dd>{profileValue('maritalStatus')}</dd></div>
+            <div><dt>Domicile</dt><dd>{profileAddress('domicileProvince', 'domicileDistrict', 'domicileCity')}</dd></div>
+            <div><dt>Email address</dt><dd><input className="profile-contact-input" type="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.target.value)} /></dd></div>
+            <div><dt>Phone number</dt><dd><input className="profile-contact-input" type="tel" autoComplete="tel" required value={phone} onChange={(event) => setPhone(event.target.value)} /></dd></div>
+            <div className="profile-details-wide"><dt>Mailing address</dt><dd>{profileAddress('mailingAddress', 'mailingCity', 'mailingDistrict', 'mailingProvince')}</dd></div>
+            <div className="profile-details-wide"><dt>Permanent address</dt><dd>{profile.permanentSame === 'yes' ? 'Same as mailing address' : profileAddress('permanentAddress', 'permanentCity', 'permanentDistrict', 'permanentProvince')}</dd></div>
+            <div><dt>Profile photo file</dt><dd>{profileValue('docPhoto')}</dd></div>
+            <div><dt>CNIC front file</dt><dd>{profileValue('docCnicFront')}</dd></div>
+            <div><dt>CNIC back file</dt><dd>{profileValue('docCnicBack')}</dd></div>
+            <div><dt>Domicile certificate file</dt><dd>{profileValue('docDomicile')}</dd></div>
+          </dl>
+
+          <div className="form-divider" />
+          <div className="panel-heading profile-section-heading"><div><h2>Professional information</h2><p>Qualification and experience details entered in your application forms.</p></div></div>
+          <dl className="profile-details">
+            {professionalDetails.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+          </dl>
+        </form>
+      </div>
+    </>
+  )
+}
+
+function HelpView() {
+  const questions: { question: string; answer: ReactNode }[] = [
+    { question: 'Q1. What types of registration does NCEAC offer?', answer: <p>NCEAC registers computing professionals in four categories: Computing Graduate (CG), Computing Professional (CP), Computing Fellow (CF), and Computing Associate (CA).</p> },
+    { question: 'Q2. Who can register as a Computing Graduate?', answer: <p>Anyone who has graduated from an accredited computing program in Pakistan, or from an HEC-recognized foreign university. Graduates of non-accredited programs in Pakistan are not eligible.</p> },
+    { question: 'Q3. How do I apply as a Computing Graduate from a Pakistani university?', answer: <><p>Apply individually through the portal.</p><ul><li>If your institute has provided your data, fill in the form and pay the fee.</li><li>If your institute has not provided your data, you must also get your degree attested by HEC and upload it to the portal.</li></ul><p>The council verifies your degree and payment, then allocates your registration number.</p></> },
+    { question: 'Q4. I graduated from a foreign university. How do I apply?', answer: <p>Fill in the form and upload your degree details. If your university is not listed in the system, email us to request that it be added. The council will verify your degree and payment before issuing a registration number.</p> },
+    { question: 'Q5. Who can register as a Computing Professional (CP)?', answer: <><p>You must meet one of these conditions:</p><ul><li>5 years of relevant computing experience after 16 years of education from an accredited program.</li><li>7 years of relevant computing experience after 16 years of education from a non-accredited program.</li><li>5 years of relevant computing experience plus a pass in the NCEAC Professional Competence Exam (PCE).</li></ul></> },
+    { question: 'Q6. How do I apply for CP if I am already a Computing Graduate?', answer: <p>Fill in the form and upload your experience letter. The council verifies the letter and your payment, then allocates your CP registration number.</p> },
+    { question: 'Q7. How do I apply for CP if I am not a Computing Graduate member but graduated from an accredited program?', answer: <p>Fill in the form, provide your degree information, and upload your attested degree and experience letter. The council verifies these along with your payment.</p> },
+    { question: 'Q8. How do I apply for CP with a degree from a non-accredited program?', answer: <><p>Fill in the form, provide your degree details, and upload your HEC-attested degree.</p><ul><li>With 7 years of experience: the council verifies your information and payment, then issues your registration number.</li><li>With 5 years of experience plus PCE: select your exam date. The council verifies your information and payment before the exam, and you receive a registration number once you pass.</li></ul></> },
+    { question: 'Q9. What is the Professional Competence Exam (PCE)?', answer: <p>The PCE is an exam NCEAC holds for computing graduates from non-accredited programs. The schedule is published on the NCEAC website. The fee is Rs 2,000 per attempt.</p> },
+    { question: 'Q10. How is my experience letter verified?', answer: <p>Council staff review it manually. The form includes a declaration that all the information you provide is true. If any irregularity is found, your membership will be cancelled and legal action may be taken.</p> },
+    { question: 'Q11. Who can register as a Computing Associate (CA)?', answer: <p>People who do not have a graduate qualification in computing but work in the computing field or industry, for example as computer operators or computing associates. You must provide proof to support your application, which council staff verify manually.</p> },
+    { question: 'Q12. I have a non-computing degree but a higher degree in computing. Can I register as a CA?', answer: <><p>No. CA is only for people who have no computing degree.</p><ul><li>If you have the required experience, apply as a Computing Professional (CP).</li><li>If you do not have the experience yet, you cannot register as a CP until you meet the experience requirement (see Q5). If your computing degree is from an accredited program, you can register as a Computing Graduate (CG) in the meantime.</li></ul></> },
+    { question: 'Q13. Can I hold more than one membership?', answer: <p>No. You can hold only one membership category at a time. When you qualify for a higher category, you can upgrade to it, for example from CG to CP.</p> },
+    { question: 'Q14. What are the registration fees?', answer: <div className="faq-table-wrap"><table className="faq-fee-table"><thead><tr><th>Category</th><th>Annual Fee</th><th>Life Membership</th></tr></thead><tbody><tr><td>Computing Graduate (CG)</td><td>Rs 1,050</td><td>Rs 5,050</td></tr><tr><td>Upgrade from CG to CP</td><td>–</td><td>Rs 5,050</td></tr><tr><td>CP (if not already a CG)</td><td>–</td><td>Rs 10,050</td></tr><tr><td>Professional Competence Exam (PCE)</td><td>Rs 2,000 per attempt</td><td>–</td></tr><tr><td>Computing Fellow (CF)</td><td>Rs 3,050</td><td>Rs 15,050</td></tr><tr><td>Computing Associate (CA)</td><td>Rs 2,050</td><td>Rs 10,050</td></tr></tbody></table></div> },
+    { question: 'Q15. How can I pay the fee?', answer: <p>Deposit or transfer it to the NCEAC bank account through online e-banking, an ATM, or a mobile banking app. For online transfers, attach the transfer details, such as the confirmation email or PDF from your bank.</p> },
+    { question: 'Q16. How is my payment verified?', answer: <p>The accounts officer checks it manually against the bank statement.</p> },
+    { question: 'Q17. How do I register?', answer: <p>Follow the instructions on the online Registration Portal. Fill in the form, upload the required documents and fee receipt, and submit. Once approved, you receive a unique membership number.</p> },
+    { question: 'Q18. What information do I need for the application form?', answer: <ul><li>Name and father&apos;s name</li><li>NIC number, or passport number if applicable</li><li>Province, city, and address</li><li>Email and cell number</li><li>Highest degree, university or institute, and campus</li><li>Year of admission, year of completion, and degree award date</li><li>Fee receipt</li></ul> },
+    { question: 'Q19. What happens after my application is submitted?', answer: <p>The council verifies the accreditation status of your university, program, and batch, and checks the data you entered. It then approves or declines your application. If it is declined, the reason is shared with you. If it is approved, your membership number is generated.</p> },
+    { question: 'Q20. Will I get a registration card?', answer: <p>Yes. After approval, your data is saved in NCEAC records and a registration card is issued.</p> },
+    { question: 'Q21. What if I lose my registration card?', answer: <p>Upload a copy of the police report (FIR) confirming the loss. The council verifies it and your payment, then issues a replacement card.</p> },
+  ]
+
+  return (
+    <>
+      <div className="welcome-row"><div><div className="eyebrow">WE&apos;RE HERE TO HELP</div><h1>Help &amp; support</h1><p>Guidance for your registration and membership journey.</p></div></div>
+      <div className="help-layout">
+        <section className="panel faq-panel">
+          <div className="panel-heading"><div><h2>Frequently asked questions</h2><p>Answers to common registration and membership questions.</p></div></div>
+          {questions.map(({ question, answer }) => <details className="faq-item" key={question}><summary>{question}<ChevronDown size={17} /></summary><div className="faq-answer">{answer}</div></details>)}
+        </section>
+        <aside className="help-aside">
+          <div className="help-contact"><span className="support-icon"><UsersRound size={19} /></span><h2>Contact the registration team</h2><p>For registration support, email the NCEAC team.</p><a href="mailto:info@nceac.org.pk">info@nceac.org.pk <ArrowUpRight size={14} /></a></div>
+          <div className="help-hours"><Clock3 size={17} /><div><strong>Office hours</strong><span>Monday–Friday, 8 AM–4 PM</span></div></div>
+        </aside>
+      </div>
+    </>
+  )
+}
+
+export default App
