@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
-
+	<!--This file defines the backend project, .NET version , compiler settings , and Nuget Packages reference. It also contains Models folder entry. -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
