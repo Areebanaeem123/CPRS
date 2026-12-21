@@ -1,0 +1,103 @@
+export const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? 'http://localhost:5185'
+
+export type AuthUser = {
+  name: string
+  email: string
+  phoneNumber: string
+  message: string
+}
+
+export type AuthMessage = {
+  message: string
+}
+
+export type RegisterPayload = {
+  name: string
+  fatherName: string
+  mobileNumber: string
+  email: string
+  password: string
+  confirmPassword: string
+  isPakistani: boolean
+  cnic: string | null
+  passportNumber: string | null
+  acceptedDisclaimer: boolean
+}
+
+type ProblemBody = {
+  title?: string
+  message?: string
+  detail?: string
+  code?: string
+  errors?: Record<string, string[] | string>
+}
+
+export class ApiError extends Error {
+  status: number
+  code?: string
+
+  constructor(message: string, status = 0, code?: string) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+    this.code = code
+  }
+}
+
+function extractMessage(data: unknown): string | undefined {
+  if (!data || typeof data !== 'object') return undefined
+  const problem = data as ProblemBody
+  if (problem.errors) {
+    for (const value of Object.values(problem.errors)) {
+      const message = Array.isArray(value) ? value[0] : value
+      if (message) return message
+    }
+  }
+  return problem.message || problem.detail || problem.title
+}
+
+async function request<T>(path: string, body?: unknown): Promise<T> {
+  let response: Response
+  try {
+    response = await fetch(`${API_BASE_URL}${path}`, {
+      method: body === undefined ? 'GET' : 'POST',
+      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    })
+  } catch {
+    throw new ApiError(`Unable to reach the server at ${API_BASE_URL}. Make sure the backend is running.`)
+  }
+
+  const text = await response.text()
+  let data: unknown = null
+  if (text) {
+    try {
+      data = JSON.parse(text)
+    } catch {
+      data = null
+    }
+  }
+
+  if (!response.ok) {
+    const message = extractMessage(data) ?? `Request failed with status ${response.status}.`
+    const code = data && typeof data === 'object' ? (data as ProblemBody).code : undefined
+    throw new ApiError(message, response.status, code)
+  }
+
+  return data as T
+}
+
+export const register = (payload: RegisterPayload) =>
+  request<AuthMessage>('/api/auth/register', payload)
+
+export const login = (email: string, password: string) =>
+  request<AuthUser>('/api/auth/login', { email, password })
+
+export const resendVerification = (email: string) =>
+  request<AuthMessage>('/api/auth/resend-verification', { email })
+
+export const forgotPassword = (email: string) =>
+  request<AuthMessage>('/api/auth/forgot-password', { email })
+
+export const resetPassword = (payload: { email: string; password: string; confirmPassword: string; code: string }) =>
+  request<AuthMessage>('/api/auth/reset-password', payload)

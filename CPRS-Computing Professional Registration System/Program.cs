@@ -13,6 +13,16 @@ builder.Services.AddScoped<ApplicationDbContext>();
 builder.Services.AddScoped<IAccountRepository, AccountRepository>();
 builder.Services.AddScoped<Account>();
 builder.Services.AddScoped<IAuthService, AuthService>();
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddTransient<IEmailSender, EmailSender>(i =>
+    new EmailSender(
+        builder.Configuration["EmailSender:Host"] ?? string.Empty,
+        builder.Configuration.GetValue<int>("EmailSender:Port"),
+        builder.Configuration.GetValue<bool>("EmailSender:EnableSSL"),
+        builder.Configuration["EmailSender:UserName"] ?? string.Empty,
+        builder.Configuration["EmailSender:Password"] ?? string.Empty
+    )
+);
 builder.Services.AddScoped<IPasswordHasher<ApplicationUser>, PasswordHasher<ApplicationUser>>();
 builder.Services.AddCors(options => options.AddPolicy("Frontend", policy =>
     policy.WithOrigins(builder.Configuration["Frontend:Origin"] ?? "http://localhost:3000")
@@ -69,7 +79,10 @@ if (app.Environment.IsDevelopment())
     app.MapOpenApi();
 }
 
-app.UseHttpsRedirection();
+if (!app.Environment.IsDevelopment())
+{
+    app.UseHttpsRedirection();
+}
 app.UseCors("Frontend");
 
 // Map attribute-routed controllers so their actions can receive HTTP requests.

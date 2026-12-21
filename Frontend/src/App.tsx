@@ -1,8 +1,9 @@
 'use client'
 
-import { useMemo, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { MembershipApplication, type Draft } from './MembershipApplication'
 import { EligibilityDialog } from './EligibilityDialog'
+import { forgotPassword, login, register, resetPassword, type AuthUser } from './api'
 import {
   ArrowLeft,
   ArrowRight,
@@ -38,6 +39,10 @@ type Section = 'Overview' | 'My application' | 'My profile' | 'Help & support'
 
 type Membership = 'Computing Graduate' | 'Computing Professional' | 'Computing Fellow' | 'Computing Associate'
 type Application = { id: string; membership: Membership; submitted: string; status: string; step: string; tone: 'teal' | 'amber' | 'navy'; draft?: Draft }
+type SignedInUser = { name: string; email: string; phoneNumber: string }
+
+const initialsOf = (name: string) => name.trim().split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? '').join('') || 'U'
+const errorMessage = (error: unknown) => error instanceof Error ? error.message : 'Something went wrong. Please try again.'
 
 const initialApplications: Application[] = [
   { id: 'CPC-2026-01482', membership: 'Computing Graduate', submitted: '18 Nov 2026', status: 'In review', step: 'Document verification', tone: 'teal' },
@@ -269,6 +274,7 @@ const nationalities = [
 function App() {
   const [section, setSection] = useState<Section>('Overview')
   const [hasEnteredPortal, setHasEnteredPortal] = useState(false)
+  const [currentUser, setCurrentUser] = useState<SignedInUser | null>(null)
   const [entryMode, setEntryMode] = useState<'login' | 'signup'>('login')
   const [applications, setApplications] = useState(initialApplications)
   const [activeMembership, setActiveMembership] = useState<Membership | null>(null)
@@ -280,9 +286,30 @@ function App() {
   const [profileMenuOpen, setProfileMenuOpen] = useState(false)
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [notice, setNotice] = useState('')
+  const [authMessage, setAuthMessage] = useState('')
+  const [authError, setAuthError] = useState('')
+  const [resetPasswordToken, setResetPasswordToken] = useState('')
   const [showDraftNotice, setShowDraftNotice] = useState(true)
   const [eligibilityMembership, setEligibilityMembership] = useState<'Computing Graduate' | 'Computing Professional' | 'Computing Associate' | null>(null)
   const activeApplication = applications.find((application) => application.id === activeApplicationId)
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    const confirmation = params.get('emailConfirmation')
+    const resetToken = params.get('resetPasswordToken')
+    if (confirmation === 'success') {
+      setAuthMessage('Your email is confirmed. Sign in to continue.')
+    } else if (confirmation === 'failed') {
+      setAuthError('We could not confirm that email address. Please request a new confirmation email.')
+    }
+    if (resetToken) {
+      setResetPasswordToken(resetToken)
+    }
+
+    if (confirmation || resetToken) {
+      window.history.replaceState({}, '', window.location.pathname)
+    }
+  }, [])
 
   const stats = useMemo(() => ({
     total: applications.length,
@@ -344,6 +371,7 @@ function App() {
 
   const logOut = () => {
     setHasEnteredPortal(false)
+    setCurrentUser(null)
     setEntryMode('login')
     setSection('Overview')
     setActiveMembership(null)
@@ -357,23 +385,23 @@ function App() {
   }
 
   if (!hasEnteredPortal) {
-    return <EntryScreen mode={entryMode} onModeChange={setEntryMode} onContinue={(formData) => {
-      if (entryMode === 'signup') {
+    return <EntryScreen
+      mode={entryMode}
+      onModeChange={setEntryMode}
+      initialMessage={authMessage}
+      initialError={authError}
+      initialResetToken={resetPasswordToken}
+      onAuthenticated={(user) => {
+        setCurrentUser({ name: user.name, email: user.email, phoneNumber: user.phoneNumber })
         setProfileData((current) => ({
           ...current,
-          fullName: String(formData.get('name') ?? ''),
-          fatherOrSpouseName: String(formData.get('fatherOrSpouseName') ?? ''),
-          phone: String(formData.get('phone') ?? ''),
-          email: String(formData.get('email') ?? ''),
-          cnic: String(formData.get('cnic') ?? ''),
-          passport: String(formData.get('passport') ?? ''),
-          nationality: String(formData.get('nationality') ?? ''),
+          fullName: user.name,
+          email: user.email,
+          phone: user.phoneNumber || current.phone || '',
         }))
-      } else {
-        setProfileData((current) => ({ ...current, email: String(formData.get('email') ?? '') }))
-      }
-      setHasEnteredPortal(true)
-    }} />
+        setHasEnteredPortal(true)
+      }}
+    />
   }
 
   return (
@@ -430,7 +458,7 @@ function App() {
             <button onClick={() => navigate('Help & support')}>Visit help centre <ArrowRight size={14} /></button>
           </div>
           <button className="user-profile" onClick={() => navigate('My profile')}>
-            <span className="avatar">AK</span><span className="user-meta"><strong>Ahmed Khan</strong><small>Demo applicant</small></span><ChevronDown size={16} className="user-chevron" />
+            <span className="avatar">{initialsOf(currentUser?.name ?? 'Applicant')}</span><span className="user-meta"><strong>{currentUser?.name ?? 'Applicant'}</strong><small>Applicant</small></span><ChevronDown size={16} className="user-chevron" />
           </button>
         </div>
       </aside>
@@ -448,7 +476,7 @@ function App() {
               {notificationsOpen && <div className="notification-popover"><div className="popover-heading"><strong>Notifications</strong><span>2 new</span></div><div className="notification-item"><span className="notification-dot" /><div><strong>Documents under review</strong><p>Your CG application is being checked.</p><small>2 hours ago</small></div></div><div className="notification-item"><span className="notification-dot muted-dot" /><div><strong>Fee challan required</strong><p>Action needed on your CP application.</p><small>Yesterday</small></div></div><button className="popover-link" disabled={!activeMembership} onClick={() => { setNotificationsOpen(false); navigate('My application') }}>View applications <ArrowRight size={14} /></button></div>}
             </div>
             <div className="profile-menu-wrap">
-              <button className="topbar-avatar" aria-label="Open profile menu" aria-haspopup="menu" aria-expanded={profileMenuOpen} onClick={() => setProfileMenuOpen((open) => !open)}>AK</button>
+              <button className="topbar-avatar" aria-label="Open profile menu" aria-haspopup="menu" aria-expanded={profileMenuOpen} onClick={() => setProfileMenuOpen((open) => !open)}>{initialsOf(currentUser?.name ?? 'Applicant')}</button>
               {profileMenuOpen && (
                 <div className="profile-popover" role="menu">
                   <button type="button" role="menuitem" onClick={() => { setProfileMenuOpen(false); navigate('My profile') }}><UserRound size={16} /> My profile</button>
@@ -465,7 +493,7 @@ function App() {
             <div className="welcome-banner">
               <div className="welcome-banner-copy">
                 <span>APPLICANT PORTAL</span>
-                <h1>Welcome back,<br /><strong>Ahmed Khan</strong></h1>
+                <h1>Welcome back,<br /><strong>{currentUser?.name ?? 'Applicant'}</strong></h1>
                 <p>Your journey towards professional recognition continues.</p>
               </div>
               <button className="button-primary" onClick={() => document.getElementById('pathways-title')?.parentElement?.scrollIntoView({ behavior: 'smooth' })}><Plus size={17} /> Start an application</button>
@@ -557,13 +585,163 @@ function App() {
   )
 }
 
-function EntryScreen({ mode, onModeChange, onContinue }: { mode: 'login' | 'signup'; onModeChange: (mode: 'login' | 'signup') => void; onContinue: (formData: FormData) => void }) {
+function EntryScreen({ mode, onModeChange, initialMessage, initialError, initialResetToken, onAuthenticated }: {
+  mode: 'login' | 'signup'
+  onModeChange: (mode: 'login' | 'signup') => void
+  initialMessage: string
+  initialError: string
+  initialResetToken: string
+  onAuthenticated: (user: AuthUser) => void
+}) {
   const isSignup = mode === 'signup'
   const [signupChoiceOpen, setSignupChoiceOpen] = useState(false)
   const [signupNationality, setSignupNationality] = useState<'Pakistani' | 'Foreigner' | null>(null)
   const [showPassword, setShowPassword] = useState(false)
   const [cnic, setCnic] = useState('')
   const [disclaimerAccepted, setDisclaimerAccepted] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
+  const [formMessage, setFormMessage] = useState(initialMessage)
+  const [formError, setFormError] = useState(initialError)
+  const [forgotOpen, setForgotOpen] = useState(false)
+  const [forgotEmail, setForgotEmail] = useState('')
+  const [forgotSubmitting, setForgotSubmitting] = useState(false)
+  const [forgotMessage, setForgotMessage] = useState('')
+  const [forgotError, setForgotError] = useState('')
+  const [resetOpen, setResetOpen] = useState(false)
+  const [resetToken, setResetToken] = useState(initialResetToken)
+  const [resetSubmitting, setResetSubmitting] = useState(false)
+  const [resetMessage, setResetMessage] = useState('')
+  const [resetError, setResetError] = useState('')
+
+  useEffect(() => {
+    if (initialMessage) setFormMessage(initialMessage)
+    if (initialError) setFormError(initialError)
+  }, [initialMessage, initialError])
+
+  useEffect(() => {
+    if (initialResetToken) {
+      setResetToken(initialResetToken)
+      setResetMessage('')
+      setResetError('')
+      setResetOpen(true)
+    }
+  }, [initialResetToken])
+
+  const openForgotPassword = () => {
+    setForgotEmail('')
+    setForgotMessage('')
+    setForgotError('')
+    setForgotOpen(true)
+  }
+
+  const handleForgotPassword = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (forgotSubmitting) return
+    setForgotMessage('')
+    setForgotError('')
+    setForgotSubmitting(true)
+    try {
+      const result = await forgotPassword(forgotEmail.trim())
+      setForgotMessage(result.message)
+    } catch (err) {
+      setForgotError(errorMessage(err))
+    } finally {
+      setForgotSubmitting(false)
+    }
+  }
+
+  const closeResetPassword = () => {
+    if (resetSubmitting) return
+    setResetOpen(false)
+    setResetToken('')
+    setResetMessage('')
+    setResetError('')
+  }
+
+  const handleResetPassword = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (resetSubmitting) return
+    setResetMessage('')
+    setResetError('')
+    const formData = new FormData(event.currentTarget)
+    const email = String(formData.get('resetEmail') ?? '').trim()
+    const password = String(formData.get('newPassword') ?? '')
+    const confirmNewPassword = String(formData.get('confirmNewPassword') ?? '')
+    if (password !== confirmNewPassword) {
+      setResetError('The password and confirmation password do not match.')
+      return
+    }
+    setResetSubmitting(true)
+    try {
+      const result = await resetPassword({ email, password, confirmPassword: confirmNewPassword, code: resetToken })
+      setResetMessage(result.message)
+    } catch (err) {
+      setResetError(errorMessage(err))
+    } finally {
+      setResetSubmitting(false)
+    }
+  }
+
+  const chooseAccountType = (nationality: 'Pakistani' | 'Foreigner') => {
+    setSignupNationality(nationality)
+    setCnic('')
+    setDisclaimerAccepted(false)
+    setShowPassword(false)
+    setFormMessage('')
+    setFormError('')
+    setSignupChoiceOpen(false)
+    onModeChange('signup')
+  }
+
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (submitting) return
+    setFormMessage('')
+    setFormError('')
+    setSubmitting(true)
+    const formData = new FormData(event.currentTarget)
+    const email = String(formData.get('email') ?? '').trim()
+    const password = String(formData.get('password') ?? '')
+
+    try {
+      if (isSignup) {
+        if (!signupNationality) {
+          setFormError('Choose Pakistani or Foreigner before creating your account.')
+          return
+        }
+        const confirmPassword = String(formData.get('confirmPassword') ?? '')
+        if (password !== confirmPassword) {
+          setFormError('The passwords do not match.')
+          return
+        }
+        const result = await register({
+          name: String(formData.get('name') ?? '').trim(),
+          fatherName: String(formData.get('fatherOrSpouseName') ?? '').trim(),
+          mobileNumber: String(formData.get('phone') ?? '').trim(),
+          email,
+          password,
+          confirmPassword,
+          isPakistani: signupNationality === 'Pakistani',
+          cnic: signupNationality === 'Pakistani' ? cnic : null,
+          passportNumber: signupNationality === 'Foreigner' ? String(formData.get('passport') ?? '').trim() : null,
+          acceptedDisclaimer: disclaimerAccepted,
+        })
+        setFormMessage(result.message)
+        setSignupNationality(null)
+        setDisclaimerAccepted(false)
+        setCnic('')
+        setShowPassword(false)
+        onModeChange('login')
+      } else {
+        const user = await login(email, password)
+        onAuthenticated(user)
+      }
+    } catch (err) {
+      setFormError(errorMessage(err))
+    } finally {
+      setSubmitting(false)
+    }
+  }
 
   return (
     <main className="entry-screen">
@@ -587,30 +765,72 @@ function EntryScreen({ mode, onModeChange, onContinue }: { mode: 'login' | 'sign
               <span className="entry-form-kicker">CREATE YOUR ACCOUNT</span>
               <h2 id="signup-choice-title">Choose your account type</h2>
               <p>Select the option that applies to you.</p>
-              <button type="button" className="entry-choice-option" onClick={() => {
-                setSignupNationality('Pakistani')
-                setCnic('')
-                setDisclaimerAccepted(false)
-                setShowPassword(false)
-                setSignupChoiceOpen(false)
-                onModeChange('signup')
-              }}>1. Pakistani <ArrowRight size={16} /></button>
-              <button type="button" className="entry-choice-option" onClick={() => {
-                setSignupNationality('Foreigner')
-                setCnic('')
-                setDisclaimerAccepted(false)
-                setShowPassword(false)
-                setSignupChoiceOpen(false)
-                onModeChange('signup')
-              }}>2. Foreigner <ArrowRight size={16} /></button>
+              <button type="button" className="entry-choice-option" onClick={() => chooseAccountType('Pakistani')}>1. Pakistani <ArrowRight size={16} /></button>
+              <button type="button" className="entry-choice-option" onClick={() => chooseAccountType('Foreigner')}>2. Foreigner <ArrowRight size={16} /></button>
               <button type="button" className="entry-choice-cancel" onClick={() => setSignupChoiceOpen(false)}>Cancel</button>
             </div>
           </div>
         )}
-        <form className={`entry-form ${isSignup ? 'entry-form-scrollable' : ''}`} onSubmit={(event) => { event.preventDefault(); onContinue(new FormData(event.currentTarget)) }}>
+        {forgotOpen && (
+          <div className="entry-choice-backdrop" onClick={() => !forgotSubmitting && setForgotOpen(false)}>
+            <div className="entry-choice-dialog entry-password-dialog" role="dialog" aria-modal="true" aria-labelledby="forgot-password-title" onClick={(event) => event.stopPropagation()}>
+              <span className="entry-form-kicker">PASSWORD RECOVERY</span>
+              <h2 id="forgot-password-title">Forgot your password?</h2>
+              <p>Enter your email address and we will send you a link to reset your password.</p>
+              {forgotMessage && <p className="entry-success" role="status">{forgotMessage}</p>}
+              {forgotError && <p className="entry-error" role="alert">{forgotError}</p>}
+              {forgotMessage ? (
+                <button className="entry-submit" type="button" onClick={() => setForgotOpen(false)}>Back to sign in</button>
+              ) : (
+                <form onSubmit={handleForgotPassword}>
+                  <div className="entry-fields">
+                    <label className="entry-field">Email address
+                      <input name="forgotEmail" type="email" autoComplete="email" placeholder="name@example.com" value={forgotEmail} onChange={(event) => setForgotEmail(event.target.value)} required />
+                    </label>
+                  </div>
+                  <button className="entry-submit" type="submit" disabled={forgotSubmitting}>{forgotSubmitting ? 'Sending…' : 'Send reset email'}</button>
+                  <button className="entry-choice-cancel" type="button" disabled={forgotSubmitting} onClick={() => setForgotOpen(false)}>Cancel</button>
+                </form>
+              )}
+            </div>
+          </div>
+        )}
+        {resetOpen && (
+          <div className="entry-choice-backdrop" onClick={closeResetPassword}>
+            <div className="entry-choice-dialog entry-password-dialog" role="dialog" aria-modal="true" aria-labelledby="reset-password-title" onClick={(event) => event.stopPropagation()}>
+              <span className="entry-form-kicker">RESET PASSWORD</span>
+              <h2 id="reset-password-title">Reset your password</h2>
+              <p>Enter your email address and choose a new password.</p>
+              {resetMessage && <p className="entry-success" role="status">{resetMessage}</p>}
+              {resetError && <p className="entry-error" role="alert">{resetError}</p>}
+              {resetMessage ? (
+                <button className="entry-submit" type="button" onClick={closeResetPassword}>Back to sign in</button>
+              ) : (
+                <form onSubmit={handleResetPassword}>
+                  <div className="entry-fields">
+                    <label className="entry-field">Email address
+                      <input name="resetEmail" type="email" autoComplete="email" placeholder="name@example.com" required />
+                    </label>
+                    <label className="entry-field">New password
+                      <input name="newPassword" type="password" autoComplete="new-password" placeholder="Enter new password" minLength={6} required />
+                    </label>
+                    <label className="entry-field">Confirm new password
+                      <input name="confirmNewPassword" type="password" autoComplete="new-password" placeholder="Enter new password again" minLength={6} required />
+                    </label>
+                  </div>
+                  <button className="entry-submit" type="submit" disabled={resetSubmitting}>{resetSubmitting ? 'Resetting…' : 'Reset password'}</button>
+                  <button className="entry-choice-cancel" type="button" disabled={resetSubmitting} onClick={closeResetPassword}>Cancel</button>
+                </form>
+              )}
+            </div>
+          </div>
+        )}
+        <form className={`entry-form ${isSignup ? 'entry-form-scrollable' : ''}`} onSubmit={handleSubmit}>
           <span className="entry-form-kicker">APPLICANT PORTAL</span>
           <h2>{isSignup ? 'Create your account' : 'Welcome back'}</h2>
-          <p className="entry-form-description">{isSignup ? 'Enter your details to continue to the portal.' : 'Sign in to continue to your registration workspace.'}</p>
+          <p className="entry-form-description">{isSignup ? 'Enter your details to create your applicant account.' : 'Sign in to continue to your registration workspace.'}</p>
+          {formMessage && <p className="entry-success" role="status">{formMessage}</p>}
+          {formError && <p className="entry-error" role="alert">{formError}</p>}
           <div className="entry-fields">
             {isSignup && (
               <>
@@ -635,14 +855,19 @@ function EntryScreen({ mode, onModeChange, onContinue }: { mode: 'login' | 'sign
             <label className="entry-field">Email address<input name="email" type="email" autoComplete="email" placeholder="name@example.com" required /></label>
             <label className="entry-field">Password
               <span className="entry-password-input">
-                <input name="password" type={showPassword ? 'text' : 'password'} autoComplete={isSignup ? 'new-password' : 'current-password'} placeholder="Enter your password" required />
+                <input name="password" type={showPassword ? 'text' : 'password'} autoComplete={isSignup ? 'new-password' : 'current-password'} placeholder="Enter your password" minLength={isSignup ? 8 : undefined} required />
                 <button className="entry-password-toggle" type="button" aria-label={showPassword ? 'Hide password' : 'Show password'} aria-pressed={showPassword} onClick={() => setShowPassword((visible) => !visible)}>
                   {showPassword ? <EyeOff size={19} aria-hidden="true" /> : <Eye size={19} aria-hidden="true" />}
                 </button>
               </span>
             </label>
+            {isSignup && (
+              <label className="entry-field">Confirm password
+                <input name="confirmPassword" type={showPassword ? 'text' : 'password'} autoComplete="new-password" placeholder="Re-enter your password" minLength={8} required />
+              </label>
+            )}
           </div>
-          {!isSignup && <button className="entry-forgot" type="button">Forgot password?</button>}
+          {!isSignup && <button className="entry-forgot" type="button" onClick={openForgotPassword}>Forgot password?</button>}
           {isSignup && (
             <section className="signup-disclaimer" aria-labelledby="signup-disclaimer-title">
               <h3 id="signup-disclaimer-title">Disclaimer</h3>
@@ -655,19 +880,25 @@ function EntryScreen({ mode, onModeChange, onContinue }: { mode: 'login' | 'sign
               </label>
             </section>
           )}
-          <button className="entry-submit" type="submit" disabled={isSignup && !disclaimerAccepted}>{isSignup ? 'Create account' : 'Sign in'} <ArrowRight size={16} /></button>
+          <button className="entry-submit" type="submit" disabled={submitting || (isSignup && !disclaimerAccepted)}>
+            {submitting ? (isSignup ? 'Creating account…' : 'Signing in…') : (isSignup ? 'Create account' : 'Sign in')} <ArrowRight size={16} />
+          </button>
           <p className="entry-switch">{isSignup ? 'Already have an account?' : 'New to CPRS?'} <button type="button" onClick={() => {
             if (isSignup) {
+              setFormMessage('')
+              setFormError('')
               setSignupNationality(null)
               setDisclaimerAccepted(false)
               setCnic('')
               setShowPassword(false)
               onModeChange('login')
             } else {
+              setFormMessage('')
+              setFormError('')
               setSignupChoiceOpen(true)
             }
           }}>{isSignup ? 'Sign in' : 'Create an account'}</button></p>
-          <p className="entry-demo-note">Frontend workflow preview — forms continue to the portal without authenticating or saving your details.</p>
+          <p className="entry-demo-note">Your account is securely managed by the CPRS registration system.</p>
         </form>
       </section>
     </main>

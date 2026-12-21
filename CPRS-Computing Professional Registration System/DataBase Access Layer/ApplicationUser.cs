@@ -5,11 +5,16 @@ public sealed class ApplicationUser
     public string Id { get; set; } = string.Empty;
     public string? FirstName { get; set; }
     public string? LastName { get; set; }
+    public string? PersonName { get; set; }
     public string UserName { get; set; } = string.Empty;
     public string NormalizedUserName { get; set; } = string.Empty;
     public string Email { get; set; } = string.Empty;
     public string NormalizedEmail { get; set; } = string.Empty;
     public bool EmailConfirmed { get; set; }
+    public string? EmailVerificationCode { get; set; }
+    public DateTime? EmailVerificationCodeExpiresAt { get; set; }
+    public string? PasswordResetToken { get; set; }
+    public DateTime? PasswordResetTokenExpiresAt { get; set; }
     public string PasswordHash { get; set; } = string.Empty;
     public string? PhoneNumber { get; set; }
     public bool PhoneNumberConfirmed { get; set; }
