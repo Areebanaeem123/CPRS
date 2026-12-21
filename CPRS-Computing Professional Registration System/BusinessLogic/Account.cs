@@ -3,7 +3,7 @@ using CPRS_Computing_Professional_Registration_System.DTOs.Auth;
 using CPRS_Computing_Professional_Registration_System.Interfaces;
 
 namespace CPRS_Computing_Professional_Registration_System.BusinessLogic;
-
+//buissness logic layer for account registration and validation
 public sealed class Account(IAccountRepository repository)
 {
     // TODO: Define CPRS account business rules, such as applicant-type requirements and registration validation.
