@@ -1,2 +1,9 @@
-// TODO: Declare the authentication operations used by AuthController, such as registration and login.
-// This interface keeps the controller independent from the business-logic implementation.
+using CPRS_Computing_Professional_Registration_System.DTOs.Auth;
+
+namespace CPRS_Computing_Professional_Registration_System.Interfaces;
+
+public interface IAuthService
+{
+    Task<(bool Success, string Message, AuthResponse? Response)> RegisterAsync(RegisterRequest request, CancellationToken cancellationToken);
+    Task<(bool Success, string Message, AuthResponse? Response)> LoginAsync(LoginRequest request, CancellationToken cancellationToken);
+}

@@ -1,1 +1,12 @@
-// TODO: Define and validate the email and password accepted by the account login endpoint.
+using System.ComponentModel.DataAnnotations;
+
+namespace CPRS_Computing_Professional_Registration_System.DTOs.Auth;
+
+public sealed class LoginRequest
+{
+    [Required, EmailAddress]
+    public string Email { get; init; } = string.Empty;
+
+    [Required]
+    public string Password { get; init; } = string.Empty;
+}

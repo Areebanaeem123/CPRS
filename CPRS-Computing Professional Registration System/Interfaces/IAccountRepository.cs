@@ -1,2 +1,13 @@
-// TODO: Declare the account persistence operations required by the business-logic layer.
-// The interface will be implemented by the database repository so business logic does not depend on EF Core directly.
+using CPRS_Computing_Professional_Registration_System.DataBase_Access_Layer;
+
+namespace CPRS_Computing_Professional_Registration_System.Interfaces;
+
+public interface IAccountRepository
+{
+    Task<bool> EmailExistsAsync(string normalizedEmail, CancellationToken cancellationToken);
+    Task<bool> PhoneExistsAsync(string phoneNumber, CancellationToken cancellationToken);
+    Task<bool> CnicExistsAsync(string cnic, CancellationToken cancellationToken);
+    Task<bool> PassportExistsAsync(string passportNumber, CancellationToken cancellationToken);
+    Task CreateUserAsync(ApplicationUser user, CancellationToken cancellationToken);
+    Task<ApplicationUser?> FindByEmailAsync(string normalizedEmail, CancellationToken cancellationToken);
+}
