@@ -1,0 +1,22 @@
+using DTO.Basic_Information;
+using DTO.DocumentUpload;
+using DTO.JsonModel;
+using DTO.UserStatistics;
+using System;
+using System.Collections.Generic;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace Interfaces.Basic_Information
+{
+    public interface IBasicInfoBL
+    {
+        Task<(int StatusCode, JsonReturnDTO Response)> SaveBasicInfoAsync(string userId, BasicInfoDTO model, CancellationToken cancellationToken);
+        Task<(int StatusCode, JsonReturnDTO Response)> SaveMailingInfoAsync(string userId, MailingInfoDTO model, CancellationToken cancellationToken);
+        Task<(int StatusCode, JsonReturnDTO Response)> SaveDomicileInfoAsync(string userId, DomicileInfoDTO model, CancellationToken cancellationToken);
+        JsonReturnDTO SaveUploadDocument(string UserId, DocumentUploadDTO model);
+
+        UserStatisticsDTO UserInfoStatistics(string UserId,UserStatisticsDTO model);
+    }
+}

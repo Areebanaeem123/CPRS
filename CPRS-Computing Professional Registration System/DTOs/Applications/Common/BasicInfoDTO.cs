@@ -1,0 +1,20 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Text;
+
+namespace DTO.Basic_Information
+{
+    public class BasicInfoDTO
+    {
+        public string ApplicantName { get; set; }
+        public string FatherName { get; set; }
+        public string MotherName { get; set; }
+        public string CNIC { get; set; }
+        public DateTime DOB { get; set; }
+        public string Email { get; set; }
+        public string NationalityID { get; set; }
+        public string PhoneNumber { get; set; }
+        public int ReligionID { get; set; }
+        public int GenderID { get; set; }
+    }
+}
