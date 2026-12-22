@@ -669,3 +669,5 @@ div.metric-card { display: flex; width: 100%; flex-direction: column; align-item
 .entry-password-dialog { max-height: calc(100dvh - 48px); overflow-y: auto; }
 .entry-password-dialog .entry-fields { gap: 14px; margin-top: 18px; }
 .entry-password-dialog .entry-submit { margin-top: 18px; }
+
+.required-star { color: #c0392b; font-weight: 700; margin-left: 2px; }
