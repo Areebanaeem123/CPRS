@@ -4,7 +4,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace CPRS_Computing_Professional_Registration_System.Controllers;
-
+//routes
 [ApiController]
 [Route("api/auth")]
 public sealed class AuthController(IAuthService authService, IConfiguration configuration) : ControllerBase
