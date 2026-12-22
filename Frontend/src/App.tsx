@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { MembershipApplication, type Draft } from './MembershipApplication'
 import { EligibilityDialog } from './EligibilityDialog'
-import { forgotPassword, login, register, resetPassword, type AuthUser } from './api'
+import { forgotPassword, getCurrentUser, login, logout, register, resetPassword, type AuthUser } from './api'
 import {
   ArrowLeft,
   ArrowRight,
@@ -274,6 +274,7 @@ const nationalities = [
 function App() {
   const [section, setSection] = useState<Section>('Overview')
   const [hasEnteredPortal, setHasEnteredPortal] = useState(false)
+  const [authReady, setAuthReady] = useState(false)
   const [currentUser, setCurrentUser] = useState<SignedInUser | null>(null)
   const [entryMode, setEntryMode] = useState<'login' | 'signup'>('login')
   const [applications, setApplications] = useState(initialApplications)
@@ -308,6 +309,32 @@ function App() {
 
     if (confirmation || resetToken) {
       window.history.replaceState({}, '', window.location.pathname)
+    }
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    getCurrentUser()
+      .then((user) => {
+        if (!active || !user) return
+        setCurrentUser({ name: user.name, email: user.email, phoneNumber: user.phoneNumber })
+        setProfileData((current) => ({
+          ...current,
+          fullName: user.name,
+          email: user.email,
+          phone: user.phoneNumber || current.phone || '',
+        }))
+        setHasEnteredPortal(true)
+      })
+      .catch((error: unknown) => {
+        if (active) setAuthError(errorMessage(error))
+      })
+      .finally(() => {
+        if (active) setAuthReady(true)
+      })
+
+    return () => {
+      active = false
     }
   }, [])
 
@@ -369,7 +396,12 @@ function App() {
     window.scrollTo({ top: 0 })
   }
 
-  const logOut = () => {
+  const logOut = async () => {
+    try {
+      await logout()
+    } catch {
+      // Clear the local session state even if the backend is unreachable.
+    }
     setHasEnteredPortal(false)
     setCurrentUser(null)
     setEntryMode('login')
@@ -382,6 +414,10 @@ function App() {
     setSearch('')
     setNotificationsOpen(false)
     setProfileMenuOpen(false)
+  }
+
+  if (!authReady) {
+    return <main className="entry-page"><p role="status">Checking your session…</p></main>
   }
 
   if (!hasEnteredPortal) {

@@ -41,6 +41,28 @@ public sealed class AuthController(IAuthService authService, IConfiguration conf
     }
 
     [AllowAnonymous]
+    [HttpGet("me")]
+    public async Task<ActionResult<AuthResponse>> GetCurrentUser(CancellationToken cancellationToken)
+    {
+        var user = await authService.GetCurrentUserAsync(cancellationToken);
+        if (user is null) return Unauthorized();
+        return Ok(user);
+    }
+
+    [HttpPost("logout")]
+    public async Task<IActionResult> Logout()
+    {
+        var origin = Request.Headers.Origin.ToString();
+        if (!string.IsNullOrEmpty(origin) && !string.Equals(origin, FrontendOrigin, StringComparison.OrdinalIgnoreCase))
+        {
+            return Forbid();
+        }
+
+        await authService.LogoutAsync();
+        return NoContent();
+    }
+
+    [AllowAnonymous]
     [HttpGet("confirm-email")]
     public async Task<IActionResult> ConfirmEmail(
         string? userId,

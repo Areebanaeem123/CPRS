@@ -671,3 +671,5 @@ div.metric-card { display: flex; width: 100%; flex-direction: column; align-item
 .entry-password-dialog .entry-submit { margin-top: 18px; }
 
 .required-star { color: #c0392b; font-weight: 700; margin-left: 2px; }
+
+.entry-page { display: grid; min-height: 100dvh; place-items: center; background: #f4f7f8; color: #164632; font-family: Manrope, sans-serif; font-size: 18px; }

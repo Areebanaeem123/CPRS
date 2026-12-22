@@ -61,6 +61,7 @@ async function request<T>(path: string, body?: unknown): Promise<T> {
   try {
     response = await fetch(`${API_BASE_URL}${path}`, {
       method: body === undefined ? 'GET' : 'POST',
+      credentials: 'include',
       headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body),
     })
@@ -101,3 +102,33 @@ export const forgotPassword = (email: string) =>
 
 export const resetPassword = (payload: { email: string; password: string; confirmPassword: string; code: string }) =>
   request<AuthMessage>('/api/auth/reset-password', payload)
+
+export const getCurrentUser = async (): Promise<AuthUser | null> => {
+  let response: Response
+  try {
+    response = await fetch(`${API_BASE_URL}/api/auth/me`, { credentials: 'include' })
+  } catch {
+    throw new ApiError(`Unable to reach the server at ${API_BASE_URL}. Make sure the backend is running.`)
+  }
+
+  if (response.status === 401) return null
+  if (response.status === 204) return null
+
+  const text = await response.text()
+  let data: unknown = null
+  if (text) {
+    try {
+      data = JSON.parse(text)
+    } catch {
+      data = null
+    }
+  }
+
+  if (!response.ok) {
+    throw new ApiError(extractMessage(data) ?? `Request failed with status ${response.status}.`, response.status)
+  }
+
+  return data as AuthUser
+}
+
+export const logout = () => request<void>('/api/auth/logout', {})
