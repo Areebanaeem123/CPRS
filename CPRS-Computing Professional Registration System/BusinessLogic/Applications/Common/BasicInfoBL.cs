@@ -22,33 +22,65 @@ namespace CPRS_Business_Logic.Basic_Information
 {
     public class BasicInfoBL: IBasicInfoBL
     {
+        public async Task<BasicInfoReadDTO> GetBasicInfoAsync(string userId, CancellationToken cancellationToken)
+        {
+            await using var db = new CPRS_DatabaseContext();
+            var person = await db.Person
+                .AsNoTracking()
+                .Where(item => item.LoginId == userId)
+                .Select(item => new
+                {
+                    item.Name,
+                    item.FatherName,
+                    item.MotherName,
+                    item.Cnic,
+                    item.PassportNumber,
+                    item.Dob,
+                    item.Email,
+                    item.Nationality,
+                    item.PhoneNumber,
+                    item.Religion,
+                    item.GenderId,
+                    item.IsPakistani
+                })
+                .SingleOrDefaultAsync(cancellationToken);
+
+            if (person is null)
+                return new BasicInfoReadDTO();
+
+            var applicantType = person.IsPakistani
+                ?? (!string.IsNullOrWhiteSpace(person.Cnic) ? true
+                    : !string.IsNullOrWhiteSpace(person.PassportNumber) ? false : null);
+
+            return new BasicInfoReadDTO
+            {
+                ApplicantName = person.Name,
+                FatherName = person.FatherName,
+                MotherName = person.MotherName,
+                CNIC = person.Cnic,
+                PassportNumber = person.PassportNumber,
+                DOB = person.Dob == DateTime.MinValue ? null : person.Dob,
+                Email = person.Email,
+                NationalityID = person.Nationality,
+                PhoneNumber = person.PhoneNumber,
+                IsPakistani = applicantType,
+                ReligionID = person.Religion,
+                GenderID = person.GenderId,
+                ApplicantNameLocked = !string.IsNullOrWhiteSpace(person.Name),
+                CNICLocked = !string.IsNullOrWhiteSpace(person.Cnic),
+                PassportNumberLocked = !string.IsNullOrWhiteSpace(person.PassportNumber),
+                EmailLocked = !string.IsNullOrWhiteSpace(person.Email),
+                ApplicantTypeLocked = applicantType.HasValue
+            };
+        }
+
         public async Task<(int StatusCode, JsonReturnDTO Response)> SaveBasicInfoAsync(
             string userId,
             BasicInfoDTO model,
             CancellationToken cancellationToken)
         {
-            if (model is null
-                || string.IsNullOrWhiteSpace(model.ApplicantName)
-                || model.ApplicantName.Length > 100
-                || string.IsNullOrWhiteSpace(model.FatherName)
-                || model.FatherName.Length > 100
-                || string.IsNullOrWhiteSpace(model.MotherName)
-                || model.MotherName.Length > 100
-                || string.IsNullOrWhiteSpace(model.Email)
-                || model.Email.Length > 64
-                || string.IsNullOrWhiteSpace(model.PhoneNumber)
-                || model.PhoneNumber.Length > 30
-                || string.IsNullOrWhiteSpace(model.NationalityID)
-                || model.NationalityID.Length > 100
-                || model.DOB == DateTime.MinValue
-                || model.DOB.Date >= DateTime.UtcNow.Date
-                || (model.IsPakistani && string.IsNullOrWhiteSpace(model.CNIC))
-                || (!model.IsPakistani && string.IsNullOrWhiteSpace(model.PassportNumber))
-                || !Enum.IsDefined(typeof(GenderEnum), model.GenderID)
-                || !Enum.IsDefined(typeof(ReligionEnum), model.ReligionID))
-            {
+            if (model is null)
                 return Failure(StatusCodes.Status400BadRequest, "Please give Correct Data and a real date of birth.");
-            }
 
             await using var db = new CPRS_DatabaseContext();
             await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
@@ -78,6 +110,57 @@ namespace CPRS_Business_Logic.Basic_Information
             if (person?.Islocked == true)
                 return Failure(StatusCodes.Status409Conflict, "your Personnal information is locked");
 
+            var currentApplicantType = person?.IsPakistani
+                ?? (person is null ? null
+                    : !string.IsNullOrWhiteSpace(person.Cnic) ? true
+                    : !string.IsNullOrWhiteSpace(person.PassportNumber) ? false : null);
+
+            if (person is not null
+                && (HasLockedValueChanged(person.Name, model.ApplicantName)
+                    || HasLockedValueChanged(person.Cnic, model.CNIC)
+                    || HasLockedValueChanged(person.PassportNumber, model.PassportNumber)
+                    || HasLockedValueChanged(person.Email, model.Email)
+                    || (currentApplicantType.HasValue && model.IsPakistani.HasValue && currentApplicantType.Value != model.IsPakistani.Value)))
+            {
+                return Failure(StatusCodes.Status409Conflict, "Name, identity number, email, and applicant type cannot be changed once saved.");
+            }
+
+            var applicantName = PreserveExistingWhenEmpty(model.ApplicantName, person?.Name);
+            var fatherName = PreserveExistingWhenEmpty(model.FatherName, person?.FatherName);
+            var motherName = PreserveExistingWhenEmpty(model.MotherName, person?.MotherName);
+            var email = PreserveExistingWhenEmpty(model.Email, person?.Email);
+            var nationality = PreserveExistingWhenEmpty(model.NationalityID, person?.Nationality);
+            var phoneNumber = PreserveExistingWhenEmpty(model.PhoneNumber, person?.PhoneNumber);
+            var cnic = PreserveExistingWhenEmpty(model.CNIC, person?.Cnic);
+            var passportNumber = PreserveExistingWhenEmpty(model.PassportNumber, person?.PassportNumber);
+            var dob = model.DOB == DateTime.MinValue ? person?.Dob ?? DateTime.MinValue : model.DOB;
+            var religionId = model.ReligionID == 0 ? person?.Religion ?? 0 : (short?)model.ReligionID;
+            var genderId = model.GenderID == 0 ? person?.GenderId ?? 0 : (short?)model.GenderID;
+            var isPakistani = model.IsPakistani ?? currentApplicantType;
+
+            if (string.IsNullOrWhiteSpace(applicantName)
+                || applicantName.Length > 100
+                || string.IsNullOrWhiteSpace(fatherName)
+                || fatherName.Length > 100
+                || string.IsNullOrWhiteSpace(motherName)
+                || motherName.Length > 100
+                || string.IsNullOrWhiteSpace(email)
+                || email.Length > 64
+                || string.IsNullOrWhiteSpace(phoneNumber)
+                || phoneNumber.Length > 30
+                || string.IsNullOrWhiteSpace(nationality)
+                || nationality.Length > 100
+                || dob == DateTime.MinValue
+                || dob.Date >= DateTime.UtcNow.Date
+                || !isPakistani.HasValue
+                || (isPakistani == true && string.IsNullOrWhiteSpace(cnic))
+                || (isPakistani == false && string.IsNullOrWhiteSpace(passportNumber))
+                || !Enum.IsDefined(typeof(GenderEnum), (int)genderId.GetValueOrDefault())
+                || !Enum.IsDefined(typeof(ReligionEnum), (int)religionId.GetValueOrDefault()))
+            {
+                return Failure(StatusCodes.Status400BadRequest, "Please give Correct Data and a real date of birth.");
+            }
+
             var applicantRoleId = await db.Roles
                 .AsNoTracking()
                 .Where(role => role.Name == "Applicant")
@@ -94,18 +177,18 @@ namespace CPRS_Business_Logic.Basic_Information
             {
                 db.Person.Add(new Person
                 {
-                    Name = model.ApplicantName.Trim(),
-                    FatherName = model.FatherName.Trim(),
-                    MotherName = model.MotherName.Trim(),
-                    Cnic = model.IsPakistani ? model.CNIC.Trim() : null,
-                    PassportNumber = model.IsPakistani ? null : model.PassportNumber.Trim(),
-                    Dob = model.DOB,
-                    Email = model.Email.Trim(),
-                    Nationality = model.NationalityID.Trim(),
-                    PhoneNumber = model.PhoneNumber.Trim(),
-                    Religion = (short)model.ReligionID,
-                    GenderId = (short)model.GenderID,
-                    IsPakistani = model.IsPakistani,
+                    Name = applicantName.Trim(),
+                    FatherName = fatherName.Trim(),
+                    MotherName = motherName.Trim(),
+                    Cnic = cnic,
+                    PassportNumber = passportNumber,
+                    Dob = dob,
+                    Email = email.Trim(),
+                    Nationality = nationality.Trim(),
+                    PhoneNumber = phoneNumber.Trim(),
+                    Religion = religionId,
+                    GenderId = genderId,
+                    IsPakistani = isPakistani,
                     IsDone = true,
                     LoginId = userId
                 });
@@ -116,15 +199,31 @@ namespace CPRS_Business_Logic.Basic_Information
                 var affected = await db.Person
                     .Where(item => item.Id == person.Id
                         && item.Islocked != true
+                        && item.Name == person.Name
+                        && item.FatherName == person.FatherName
                         && item.MotherName == person.MotherName
+                        && item.Cnic == person.Cnic
+                        && item.PassportNumber == person.PassportNumber
                         && item.Dob == person.Dob
+                        && item.Email == person.Email
+                        && item.Nationality == person.Nationality
+                        && item.PhoneNumber == person.PhoneNumber
                         && item.Religion == person.Religion
-                        && item.GenderId == person.GenderId)
+                        && item.GenderId == person.GenderId
+                        && item.IsPakistani == person.IsPakistani)
                     .ExecuteUpdateAsync(setters => setters
-                        .SetProperty(item => item.MotherName, model.MotherName.Trim())
-                        .SetProperty(item => item.Dob, model.DOB)
-                        .SetProperty(item => item.Religion, (short)model.ReligionID)
-                        .SetProperty(item => item.GenderId, (short)model.GenderID)
+                        .SetProperty(item => item.Name, applicantName.Trim())
+                        .SetProperty(item => item.FatherName, fatherName.Trim())
+                        .SetProperty(item => item.MotherName, motherName.Trim())
+                        .SetProperty(item => item.Cnic, cnic)
+                        .SetProperty(item => item.PassportNumber, passportNumber)
+                        .SetProperty(item => item.Dob, dob)
+                        .SetProperty(item => item.Email, email.Trim())
+                        .SetProperty(item => item.Nationality, nationality.Trim())
+                        .SetProperty(item => item.PhoneNumber, phoneNumber.Trim())
+                        .SetProperty(item => item.Religion, religionId)
+                        .SetProperty(item => item.GenderId, genderId)
+                        .SetProperty(item => item.IsPakistani, isPakistani)
                         .SetProperty(item => item.IsDone, true), cancellationToken);
 
                 if (affected == 0)
@@ -143,6 +242,14 @@ namespace CPRS_Business_Logic.Basic_Information
             await transaction.CommitAsync(cancellationToken);
             return Success("Data is Successfully Saved");
         }
+
+        private static bool HasLockedValueChanged(string? savedValue, string? submittedValue) =>
+            !string.IsNullOrWhiteSpace(savedValue)
+            && !string.IsNullOrWhiteSpace(submittedValue)
+            && !string.Equals(savedValue.Trim(), submittedValue.Trim(), StringComparison.OrdinalIgnoreCase);
+
+        private static string? PreserveExistingWhenEmpty(string? submittedValue, string? savedValue) =>
+            string.IsNullOrWhiteSpace(submittedValue) ? savedValue : submittedValue.Trim();
         
         public async Task<(int StatusCode, JsonReturnDTO Response)> SaveMailingInfoAsync(
             string userId,

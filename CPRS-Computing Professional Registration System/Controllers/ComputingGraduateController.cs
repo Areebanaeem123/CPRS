@@ -11,6 +11,17 @@ public sealed class ComputingGraduateController(
     ICurrentUser currentUser,
     IBasicInfoBL basicInfoBL) : ControllerBase
 {
+    [HttpGet("basic-information")]
+    public async Task<IActionResult> GetBasicInformation(CancellationToken cancellationToken)
+    {
+        var userId = currentUser.UserId;
+        if (string.IsNullOrWhiteSpace(userId))
+            return Unauthorized();
+
+        var result = await basicInfoBL.GetBasicInfoAsync(userId, cancellationToken);
+        return Ok(result);
+    }
+
     [HttpPost("basic-information")]
     public async Task<IActionResult> SaveBasicInformation(
         [FromBody] BasicInfoDTO? request,

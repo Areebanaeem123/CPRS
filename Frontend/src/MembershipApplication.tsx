@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { ArrowLeft, ArrowRight, Check, FileUp, PencilLine, ShieldCheck } from 'lucide-react'
 
 export type Draft = Record<string, string>
@@ -207,14 +207,37 @@ function visibleFields(step: SubStep, draft: Draft, membership: string) {
 
 const displayValue = (field: FieldDef, draft: Draft) => (field.compute ? field.compute(draft) : draft[field.key]) || '—'
 
-export function MembershipApplication({ membership, draft, readOnly = false, onChange, onCancel, onSubmit, onSaveBasicInfo }: { membership: string; draft: Draft; readOnly?: boolean; onChange: (draft: Draft) => void; onCancel: () => void; onSubmit: () => void; onSaveBasicInfo: (draft: Draft) => Promise<void> }) {
+export function MembershipApplication({ membership, draft, readOnly = false, onChange, onCancel, onSubmit, onLoadBasicInfo, onSaveBasicInfo }: { membership: string; draft: Draft; readOnly?: boolean; onChange: (draft: Draft) => void; onCancel: () => void; onSubmit: () => void; onLoadBasicInfo: () => Promise<Draft>; onSaveBasicInfo: (draft: Draft) => Promise<void> }) {
   const [index, setIndex] = useState(0)
   const [completed, setCompleted] = useState<Set<string>>(new Set())
   const [declared, setDeclared] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
+  const [isLoadingBasicInfo, setIsLoadingBasicInfo] = useState(false)
   const [formError, setFormError] = useState('')
   const headingRef = useRef<HTMLHeadingElement>(null)
+  const draftRef = useRef(draft)
+  const onChangeRef = useRef(onChange)
+  draftRef.current = draft
+  onChangeRef.current = onChange
   const steps = applicationSteps(membership)
+
+  useEffect(() => {
+    if (membership !== 'Computing Graduate') return
+    let active = true
+    setIsLoadingBasicInfo(true)
+    onLoadBasicInfo()
+      .then((savedInfo) => {
+        if (active) onChangeRef.current({ ...draftRef.current, ...savedInfo })
+      })
+      .catch((error: unknown) => {
+        if (active) setFormError(error instanceof Error ? error.message : 'Unable to load basic information.')
+      })
+      .finally(() => {
+        if (active) setIsLoadingBasicInfo(false)
+      })
+
+    return () => { active = false }
+  }, [membership, onLoadBasicInfo])
   const step = steps[index]
   const set = (key: string, value: string) => onChange({ ...draft, [key]: value })
 
@@ -284,6 +307,7 @@ export function MembershipApplication({ membership, draft, readOnly = false, onC
 
   const handleContinue = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    if (isLoadingBasicInfo) return
     if (step.id === 'review') {
       const error = validateApplication()
       if (error) {
@@ -410,11 +434,22 @@ export function MembershipApplication({ membership, draft, readOnly = false, onC
         ) : (
           fields.length > 0 && (
             <div className="wizard-grid">
-              {fields.map((field) => <WizardField key={field.key} field={field} draft={draft} onChange={(value) => set(field.key, value)} />)}
+              {fields.map((field) => {
+                const lockKey: Record<string, string> = {
+                  fullName: 'applicantNameLocked',
+                  cnic: 'cnicLocked',
+                  passport: 'passportNumberLocked',
+                  email: 'emailLocked',
+                  applicantType: 'applicantTypeLocked',
+                }
+                const locked = step.id === 'personal' && membership === 'Computing Graduate' && draft[lockKey[field.key] ?? ''] === 'true'
+                return <WizardField key={field.key} field={field} draft={draft} locked={locked} onChange={(value) => set(field.key, value)} />
+              })}
             </div>
           )
         )}
 
+        {isLoadingBasicInfo && <p className="wizard-save-note" role="status">Loading saved personal information…</p>}
         {formError && <p className="wizard-error" role="alert">{formError}</p>}
 
         {step.id === 'review' && (
@@ -427,14 +462,14 @@ export function MembershipApplication({ membership, draft, readOnly = false, onC
         <div className="wizard-actions">
           {index === 0 ? <button type="button" className="button-secondary" onClick={onCancel}>Cancel</button> : <button type="button" className="button-secondary" onClick={() => goTo(index - 1)}><ArrowLeft size={15} /> Back</button>}
           <span className="wizard-save-note"><ShieldCheck size={14} /> Draft kept in this preview session</span>
-          <button type="submit" className="button-primary" disabled={isSaving}>{isSaving ? 'Saving…' : step.id === 'review' ? <>Submit application <Check size={15} /></> : <>Save & continue <ArrowRight size={15} /></>}</button>
+          <button type="submit" className="button-primary" disabled={isSaving || isLoadingBasicInfo}>{isLoadingBasicInfo ? 'Loading…' : isSaving ? 'Saving…' : step.id === 'review' ? <>Submit application <Check size={15} /></> : <>Save & continue <ArrowRight size={15} /></>}</button>
         </div>
       </form>
     </div>
   )
 }
 
-function WizardField({ field, draft, onChange }: { field: FieldDef; draft: Draft; onChange: (value: string) => void }) {
+function WizardField({ field, draft, locked = false, onChange }: { field: FieldDef; draft: Draft; locked?: boolean; onChange: (value: string) => void }) {
   const id = `field-${field.key}`
   const rawValue = draft[field.key] ?? ''
   const value = field.type === 'date' && rawValue.startsWith('0001-01-01') ? '' : rawValue
@@ -469,14 +504,14 @@ function WizardField({ field, draft, onChange }: { field: FieldDef; draft: Draft
     <label className={className} htmlFor={id}>
       {label}
       {field.type === 'select' ? (
-        <select id={id} required={required} value={value} onChange={(event) => onChange(event.target.value)}>
+        <select id={id} required={required} disabled={locked} value={value} onChange={(event) => onChange(event.target.value)}>
           <option value="" disabled>Select…</option>
           {field.options?.map((option) => <option key={option}>{option}</option>)}
         </select>
       ) : field.type === 'textarea' ? (
         <textarea id={id} rows={3} required={required} placeholder={field.placeholder} value={value} onChange={(event) => onChange(event.target.value)} />
       ) : (
-        <input id={id} type={field.type ?? 'text'} min={field.min ?? (field.type === 'number' ? 0 : undefined)} step={field.step} required={required} placeholder={field.placeholder} value={value} onChange={(event) => onChange(event.target.value)} />
+        <input id={id} type={field.type ?? 'text'} min={field.min ?? (field.type === 'number' ? 0 : undefined)} step={field.step} required={required} readOnly={locked} placeholder={field.placeholder} value={value} onChange={(event) => onChange(event.target.value)} />
       )}
     </label>
   )

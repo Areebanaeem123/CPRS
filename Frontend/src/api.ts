@@ -34,9 +34,29 @@ export type BasicInfoPayload = {
   NationalityID: string
   PhoneNumber: string
   PassportNumber: string | null
-  IsPakistani: boolean
+  IsPakistani: boolean | null
   ReligionID: number
   GenderID: number
+}
+
+export type BasicInfoReadModel = {
+  applicantName: string | null
+  fatherName: string | null
+  motherName: string | null
+  cnic: string | null
+  passportNumber: string | null
+  dob: string | null
+  email: string | null
+  nationalityID: string | null
+  phoneNumber: string | null
+  isPakistani: boolean | null
+  religionID: number | null
+  genderID: number | null
+  applicantNameLocked: boolean
+  cnicLocked: boolean
+  passportNumberLocked: boolean
+  emailLocked: boolean
+  applicantTypeLocked: boolean
 }
 
 type ProblemBody = {
@@ -108,6 +128,9 @@ export const register = (payload: RegisterPayload) =>
 
 export const login = (email: string, password: string) =>
   request<AuthUser>('/api/auth/login', { email, password })
+
+export const getBasicInformation = () =>
+  request<BasicInfoReadModel>('/api/computing-graduate/basic-information')
 
 export const saveBasicInformation = (payload: BasicInfoPayload) =>
   request<{ icon: string; message: string; title: string }>('/api/computing-graduate/basic-information', payload)

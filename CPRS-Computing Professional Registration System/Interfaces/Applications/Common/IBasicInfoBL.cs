@@ -12,6 +12,7 @@ namespace Interfaces.Basic_Information
 {
     public interface IBasicInfoBL
     {
+        Task<BasicInfoReadDTO> GetBasicInfoAsync(string userId, CancellationToken cancellationToken);
         Task<(int StatusCode, JsonReturnDTO Response)> SaveBasicInfoAsync(string userId, BasicInfoDTO model, CancellationToken cancellationToken);
         Task<(int StatusCode, JsonReturnDTO Response)> SaveMailingInfoAsync(string userId, MailingInfoDTO model, CancellationToken cancellationToken);
         Task<(int StatusCode, JsonReturnDTO Response)> SaveDomicileInfoAsync(string userId, DomicileInfoDTO model, CancellationToken cancellationToken);
