@@ -11,6 +11,7 @@ using DTO.DocumentUpload;
 using DTO.UserStatistics;
 using System.IO;
 using System.Diagnostics;
+using System.Data;
 using DTO.Membership;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Http;
@@ -27,15 +28,31 @@ namespace CPRS_Business_Logic.Basic_Information
             CancellationToken cancellationToken)
         {
             if (model is null
-                || model.MotherName is null
+                || string.IsNullOrWhiteSpace(model.ApplicantName)
+                || model.ApplicantName.Length > 100
+                || string.IsNullOrWhiteSpace(model.FatherName)
+                || model.FatherName.Length > 100
+                || string.IsNullOrWhiteSpace(model.MotherName)
                 || model.MotherName.Length > 100
+                || string.IsNullOrWhiteSpace(model.Email)
+                || model.Email.Length > 64
+                || string.IsNullOrWhiteSpace(model.PhoneNumber)
+                || model.PhoneNumber.Length > 30
+                || string.IsNullOrWhiteSpace(model.NationalityID)
+                || model.NationalityID.Length > 100
+                || model.DOB == DateTime.MinValue
+                || model.DOB.Date >= DateTime.UtcNow.Date
+                || (model.IsPakistani && string.IsNullOrWhiteSpace(model.CNIC))
+                || (!model.IsPakistani && string.IsNullOrWhiteSpace(model.PassportNumber))
                 || !Enum.IsDefined(typeof(GenderEnum), model.GenderID)
                 || !Enum.IsDefined(typeof(ReligionEnum), model.ReligionID))
             {
-                return Failure(StatusCodes.Status400BadRequest, "Please give Correct Data");
+                return Failure(StatusCodes.Status400BadRequest, "Please give Correct Data and a real date of birth.");
             }
 
             await using var db = new CPRS_DatabaseContext();
+            await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+
             var person = await db.Person
                 .AsNoTracking()
                 .Where(item => item.LoginId == userId)
@@ -43,47 +60,87 @@ namespace CPRS_Business_Logic.Basic_Information
                 {
                     item.Id,
                     item.Islocked,
+                    item.Name,
+                    item.FatherName,
                     item.MotherName,
+                    item.Cnic,
+                    item.PassportNumber,
                     item.Dob,
+                    item.Email,
+                    item.Nationality,
+                    item.PhoneNumber,
                     item.Religion,
-                    item.GenderId
+                    item.GenderId,
+                    item.IsPakistani
                 })
                 .SingleOrDefaultAsync(cancellationToken);
 
-            if (person is null)
-                return Failure(StatusCodes.Status404NotFound, "Unable to save your data");
-            if (person.Islocked == true)
+            if (person?.Islocked == true)
                 return Failure(StatusCodes.Status409Conflict, "your Personnal information is locked");
 
-            var affected = await db.Person
-                .Where(item => item.Id == person.Id
-                    && item.Islocked != true
-                    && item.MotherName == person.MotherName
-                    && item.Dob == person.Dob
-                    && item.Religion == person.Religion
-                    && item.GenderId == person.GenderId)
-                .ExecuteUpdateAsync(setters => setters
-                    .SetProperty(item => item.MotherName, model.MotherName)
-                    .SetProperty(item => item.Dob, model.DOB)
-                    .SetProperty(item => item.Religion, (short)model.ReligionID)
-                    .SetProperty(item => item.GenderId, (short)model.GenderID)
-                    .SetProperty(item => item.IsDone, true), cancellationToken);
+            var applicantRoleId = await db.Roles
+                .AsNoTracking()
+                .Where(role => role.Name == "Applicant")
+                .Select(role => role.Id)
+                .SingleOrDefaultAsync(cancellationToken);
+            if (string.IsNullOrWhiteSpace(applicantRoleId))
+                return Failure(StatusCodes.Status500InternalServerError, "Applicant role is not configured.");
 
-            if (affected == 0)
+            var hasApplicantRole = await db.UsersRoles
+                .AnyAsync(item => item.UserId == userId && item.RoleId == applicantRoleId, cancellationToken);
+            var needsSave = false;
+
+            if (person is null)
             {
-                var currentPerson = await db.Person
-                    .AsNoTracking()
-                    .Where(item => item.Id == person.Id)
-                    .Select(item => new { item.Id, item.Islocked })
-                    .SingleOrDefaultAsync(cancellationToken);
+                db.Person.Add(new Person
+                {
+                    Name = model.ApplicantName.Trim(),
+                    FatherName = model.FatherName.Trim(),
+                    MotherName = model.MotherName.Trim(),
+                    Cnic = model.IsPakistani ? model.CNIC.Trim() : null,
+                    PassportNumber = model.IsPakistani ? null : model.PassportNumber.Trim(),
+                    Dob = model.DOB,
+                    Email = model.Email.Trim(),
+                    Nationality = model.NationalityID.Trim(),
+                    PhoneNumber = model.PhoneNumber.Trim(),
+                    Religion = (short)model.ReligionID,
+                    GenderId = (short)model.GenderID,
+                    IsPakistani = model.IsPakistani,
+                    IsDone = true,
+                    LoginId = userId
+                });
+                needsSave = true;
+            }
+            else
+            {
+                var affected = await db.Person
+                    .Where(item => item.Id == person.Id
+                        && item.Islocked != true
+                        && item.MotherName == person.MotherName
+                        && item.Dob == person.Dob
+                        && item.Religion == person.Religion
+                        && item.GenderId == person.GenderId)
+                    .ExecuteUpdateAsync(setters => setters
+                        .SetProperty(item => item.MotherName, model.MotherName.Trim())
+                        .SetProperty(item => item.Dob, model.DOB)
+                        .SetProperty(item => item.Religion, (short)model.ReligionID)
+                        .SetProperty(item => item.GenderId, (short)model.GenderID)
+                        .SetProperty(item => item.IsDone, true), cancellationToken);
 
-                return currentPerson is null
-                    ? Failure(StatusCodes.Status404NotFound, "Unable to save your data")
-                    : currentPerson.Islocked == true
-                        ? Failure(StatusCodes.Status409Conflict, "your Personnal information is locked")
-                        : Failure(StatusCodes.Status409Conflict, "Person information changed while saving basic information.");
+                if (affected == 0)
+                    return Failure(StatusCodes.Status409Conflict, "Person information changed while saving basic information.");
             }
 
+            if (!hasApplicantRole)
+            {
+                db.UsersRoles.Add(new UsersRoles { UserId = userId, RoleId = applicantRoleId });
+                needsSave = true;
+            }
+
+            if (needsSave)
+                await db.SaveChangesAsync(cancellationToken);
+
+            await transaction.CommitAsync(cancellationToken);
             return Success("Data is Successfully Saved");
         }
         

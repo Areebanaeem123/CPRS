@@ -46,13 +46,15 @@ const subSteps: SubStep[] = [
       { key: 'motherName', label: "Mother's name" },
       { key: 'maritalStatus', label: 'Marital status', type: 'select', options: ['Single', 'Married', 'Divorced', 'Widowed'] },
       { key: 'spouseName', label: "Spouse's name", when: (draft) => draft.maritalStatus === 'Married' },
-      { key: 'cnic', label: 'CNIC / passport number', placeholder: '00000-0000000-0' },
+      { key: 'applicantType', label: 'Applicant type', type: 'select', options: ['Pakistani', 'Foreigner'] },
+      { key: 'cnic', label: 'CNIC', placeholder: '00000-0000000-0', when: (draft) => draft.applicantType === 'Pakistani' },
+      { key: 'passport', label: 'Passport number', when: (draft) => draft.applicantType === 'Foreigner' },
       { key: 'phone', label: 'Phone number', type: 'tel', placeholder: '+92 300 0000000' },
       { key: 'dob', label: 'Date of birth', type: 'date' },
       { key: 'nationality', label: 'Nationality', placeholder: 'Pakistani' },
       { key: 'email', label: 'Email address', type: 'email' },
-      { key: 'gender', label: 'Gender', type: 'select', options: ['Male', 'Female', 'Other'] },
-      { key: 'religion', label: 'Religion' },
+      { key: 'gender', label: 'Gender', type: 'select', options: ['Male', 'Female', 'Transgender'] },
+      { key: 'religion', label: 'Religion', type: 'select', options: ['Islam', 'Hinduism', 'Christianity', 'Other'] },
       { key: 'domicileProvince', label: 'Domicile province', type: 'select', options: provinces },
       { key: 'domicileDistrict', label: 'Domicile district' },
       { key: 'domicileCity', label: 'Domicile city' },
@@ -205,10 +207,11 @@ function visibleFields(step: SubStep, draft: Draft, membership: string) {
 
 const displayValue = (field: FieldDef, draft: Draft) => (field.compute ? field.compute(draft) : draft[field.key]) || '—'
 
-export function MembershipApplication({ membership, draft, readOnly = false, onChange, onCancel, onSubmit }: { membership: string; draft: Draft; readOnly?: boolean; onChange: (draft: Draft) => void; onCancel: () => void; onSubmit: () => void }) {
+export function MembershipApplication({ membership, draft, readOnly = false, onChange, onCancel, onSubmit, onSaveBasicInfo }: { membership: string; draft: Draft; readOnly?: boolean; onChange: (draft: Draft) => void; onCancel: () => void; onSubmit: () => void; onSaveBasicInfo: (draft: Draft) => Promise<void> }) {
   const [index, setIndex] = useState(0)
   const [completed, setCompleted] = useState<Set<string>>(new Set())
   const [declared, setDeclared] = useState(false)
+  const [isSaving, setIsSaving] = useState(false)
   const [formError, setFormError] = useState('')
   const headingRef = useRef<HTMLHeadingElement>(null)
   const steps = applicationSteps(membership)
@@ -223,6 +226,13 @@ export function MembershipApplication({ membership, draft, readOnly = false, onC
   }
 
   const validateStep = (targetStep: SubStep = step) => {
+    if (targetStep.id === 'personal' && membership === 'Computing Graduate') {
+      const dob = draft.dob ?? ''
+      if (!dob || dob.startsWith('0001-01-01') || !Number.isFinite(Date.parse(dob)) || new Date(dob) > new Date()) {
+        return 'Enter a real date of birth before continuing.'
+      }
+    }
+
     const invalidNumber = visibleFields(targetStep, draft, membership).find((field) =>
       field.type === 'number' && draft[field.key] !== undefined && draft[field.key] !== '' && Number(draft[field.key]) < (field.min ?? 0),
     )
@@ -272,7 +282,7 @@ export function MembershipApplication({ membership, draft, readOnly = false, onC
     return ''
   }
 
-  const handleContinue = (event: FormEvent<HTMLFormElement>) => {
+  const handleContinue = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (step.id === 'review') {
       const error = validateApplication()
@@ -287,6 +297,18 @@ export function MembershipApplication({ membership, draft, readOnly = false, onC
     if (error) {
       setFormError(error)
       return
+    }
+    if (step.id === 'personal' && membership === 'Computing Graduate') {
+      setIsSaving(true)
+      setFormError('')
+      try {
+        await onSaveBasicInfo(draft)
+      } catch (saveError) {
+        setFormError(saveError instanceof Error ? saveError.message : 'Unable to save basic information.')
+        return
+      } finally {
+        setIsSaving(false)
+      }
     }
     setCompleted((current) => new Set(current).add(step.id))
     goTo(index + 1)
@@ -405,7 +427,7 @@ export function MembershipApplication({ membership, draft, readOnly = false, onC
         <div className="wizard-actions">
           {index === 0 ? <button type="button" className="button-secondary" onClick={onCancel}>Cancel</button> : <button type="button" className="button-secondary" onClick={() => goTo(index - 1)}><ArrowLeft size={15} /> Back</button>}
           <span className="wizard-save-note"><ShieldCheck size={14} /> Draft kept in this preview session</span>
-          <button type="submit" className="button-primary">{step.id === 'review' ? <>Submit application <Check size={15} /></> : <>Save & continue <ArrowRight size={15} /></>}</button>
+          <button type="submit" className="button-primary" disabled={isSaving}>{isSaving ? 'Saving…' : step.id === 'review' ? <>Submit application <Check size={15} /></> : <>Save & continue <ArrowRight size={15} /></>}</button>
         </div>
       </form>
     </div>
@@ -414,7 +436,8 @@ export function MembershipApplication({ membership, draft, readOnly = false, onC
 
 function WizardField({ field, draft, onChange }: { field: FieldDef; draft: Draft; onChange: (value: string) => void }) {
   const id = `field-${field.key}`
-  const value = draft[field.key] ?? ''
+  const rawValue = draft[field.key] ?? ''
+  const value = field.type === 'date' && rawValue.startsWith('0001-01-01') ? '' : rawValue
   const required = !field.optional && !field.compute
   const label = <span>{field.label}{field.optional && <em> (optional)</em>}</span>
   const className = `form-field wizard-field ${field.wide ? 'wide' : ''}`

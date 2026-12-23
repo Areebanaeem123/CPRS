@@ -24,6 +24,21 @@ export type RegisterPayload = {
   acceptedDisclaimer: boolean
 }
 
+export type BasicInfoPayload = {
+  ApplicantName: string
+  FatherName: string
+  MotherName: string
+  CNIC: string | null
+  DOB: string
+  Email: string
+  NationalityID: string
+  PhoneNumber: string
+  PassportNumber: string | null
+  IsPakistani: boolean
+  ReligionID: number
+  GenderID: number
+}
+
 type ProblemBody = {
   title?: string
   message?: string
@@ -93,6 +108,9 @@ export const register = (payload: RegisterPayload) =>
 
 export const login = (email: string, password: string) =>
   request<AuthUser>('/api/auth/login', { email, password })
+
+export const saveBasicInformation = (payload: BasicInfoPayload) =>
+  request<{ icon: string; message: string; title: string }>('/api/computing-graduate/basic-information', payload)
 
 export const resendVerification = (email: string) =>
   request<AuthMessage>('/api/auth/resend-verification', { email })

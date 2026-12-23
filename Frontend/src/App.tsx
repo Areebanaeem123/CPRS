@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { MembershipApplication, type Draft } from './MembershipApplication'
 import { EligibilityDialog } from './EligibilityDialog'
-import { forgotPassword, getCurrentUser, login, logout, register, resetPassword, type AuthUser } from './api'
+import { forgotPassword, getCurrentUser, login, logout, register, resetPassword, saveBasicInformation as saveBasicInformationApi, type AuthUser, type BasicInfoPayload } from './api'
 import {
   ArrowLeft,
   ArrowRight,
@@ -368,7 +368,10 @@ function App() {
         [membership]: {
           fullName: profileData.fullName ?? '',
           fatherName: profileData.fatherName ?? profileData.fatherOrSpouseName ?? '',
-          cnic: profileData.cnic || profileData.passport || '',
+          applicantType: profileData.passport ? 'Foreigner' : profileData.cnic ? 'Pakistani' : '',
+          cnic: profileData.cnic ?? '',
+          passport: profileData.passport ?? '',
+          dob: profileData.dob?.startsWith('0001-01-01') ? '' : profileData.dob ?? '',
           phone: profileData.phone ?? '',
           email: profileData.email ?? '',
           nationality: profileData.nationality ?? '',
@@ -383,6 +386,26 @@ function App() {
   const updateApplicationDraft = (membership: Membership, next: Draft) => {
     setDrafts((current) => ({ ...current, [membership]: next }))
     setProfileData((current) => ({ ...current, ...next }))
+  }
+
+  const saveCgBasicInformation = async (draft: Draft) => {
+    const genderIds: Record<string, number> = { Male: 1, Female: 2, Transgender: 3 }
+    const religionIds: Record<string, number> = { Islam: 1, Hinduism: 2, Christianity: 3, Other: 4 }
+    const payload: BasicInfoPayload = {
+      ApplicantName: draft.fullName.trim(),
+      FatherName: draft.fatherName.trim(),
+      MotherName: draft.motherName.trim(),
+      CNIC: draft.applicantType === 'Pakistani' ? draft.cnic.trim() : null,
+      PassportNumber: draft.applicantType === 'Foreigner' ? draft.passport.trim() : null,
+      DOB: draft.dob,
+      Email: draft.email.trim(),
+      NationalityID: draft.nationality.trim(),
+      PhoneNumber: draft.phone.trim(),
+      IsPakistani: draft.applicantType === 'Pakistani',
+      ReligionID: religionIds[draft.religion],
+      GenderID: genderIds[draft.gender],
+    }
+    await saveBasicInformationApi(payload)
   }
 
   const submitApplication = () => {
@@ -595,7 +618,7 @@ function App() {
           {section === 'My application' && activeMembership && <>
             <div className="welcome-row"><div><div className="eyebrow">MEMBERSHIP APPLICATION</div><h1>{activeMembership}</h1><p>{activeApplication?.membership === activeMembership ? 'This submitted application is available in view-only mode.' : 'Complete each step below. You can go back and edit any completed step before submitting.'}</p></div></div>
             {activeMembership === 'Computing Graduate' || activeMembership === 'Computing Associate' || activeMembership === 'Computing Professional'
-              ? <MembershipApplication key={`${activeMembership}-${activeApplication?.id ?? 'draft'}`} membership={activeMembership} draft={activeApplication?.membership === activeMembership ? activeApplication.draft ?? {} : drafts[activeMembership] ?? {}} readOnly={activeApplication?.membership === activeMembership} onChange={(next) => updateApplicationDraft(activeMembership, next)} onCancel={() => { setActiveMembership(null); setActiveApplicationId(null); navigate('Overview') }} onSubmit={submitApplication} />
+              ? <MembershipApplication key={`${activeMembership}-${activeApplication?.id ?? 'draft'}`} membership={activeMembership} draft={activeApplication?.membership === activeMembership ? activeApplication.draft ?? {} : drafts[activeMembership] ?? {}} readOnly={activeApplication?.membership === activeMembership} onChange={(next) => updateApplicationDraft(activeMembership, next)} onCancel={() => { setActiveMembership(null); setActiveApplicationId(null); navigate('Overview') }} onSubmit={submitApplication} onSaveBasicInfo={saveCgBasicInformation} />
               : <div className="panel portal-pending"><span className="support-icon"><GraduationCap size={19} /></span><h2>{activeMembership} portal</h2><p>This membership application is being set up. The Computing Graduate, Computing Professional, and Computing Associate portals are available now.</p><div className="portal-pending-actions"><button className="button-secondary" onClick={() => { setActiveMembership(null); navigate('Overview') }}><ArrowLeft size={15} /> Back to overview</button><button className="button-primary" onClick={() => applyFor('Computing Professional')}>Apply as Computing Professional <ArrowRight size={15} /></button></div></div>}
           </>}
 

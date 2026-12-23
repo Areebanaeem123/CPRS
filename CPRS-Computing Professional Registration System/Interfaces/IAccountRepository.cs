@@ -7,7 +7,7 @@ public interface IAccountRepository
     Task<bool> PhoneExistsAsync(string phoneNumber, CancellationToken cancellationToken);
     Task<bool> CnicExistsAsync(string cnic, CancellationToken cancellationToken);
     Task<bool> PassportExistsAsync(string passportNumber, CancellationToken cancellationToken);
-    Task CreateUserAsync(ApplicationUser user, CancellationToken cancellationToken);
+    Task CreateUserAsync(ApplicationUser user, CPRS_Data_Access_Layer.Models.Person person, CancellationToken cancellationToken);
     Task<ApplicationUser?> FindByEmailAsync(string normalizedEmail, CancellationToken cancellationToken);
     Task<ApplicationUser?> FindByIdAsync(string userId, CancellationToken cancellationToken);
     Task SaveEmailVerificationCodeAsync(string userId, string code, DateTime expiresAt, CancellationToken cancellationToken);
