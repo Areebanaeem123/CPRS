@@ -21,6 +21,21 @@ var builder = WebApplication.CreateBuilder(args);
 // Add services to the container.
 
 builder.Services.AddControllers();
+builder.Services.AddDataProtection();
+builder.Services.AddStackExchangeRedisCache(options =>
+{
+    options.Configuration = builder.Configuration["Redis:ConnectionString"] ?? "127.0.0.1:6379";
+    options.InstanceName = builder.Configuration["Redis:InstanceName"] ?? "CPRS:";
+});
+builder.Services.AddSession(options =>
+{
+    options.IdleTimeout = TimeSpan.FromMinutes(30); // Set session timeout
+    options.Cookie.Name = ".CPRS.Session";
+    options.Cookie.HttpOnly = true;                // Make the cookie HTTP-only
+    options.Cookie.IsEssential = true;             // Mark the cookie as essential
+    options.Cookie.SameSite = SameSiteMode.Lax;
+    options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
+});
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddDbContextFactory<CPRS_DatabaseContext>();
 builder.Services.AddHttpClient<AASClient>();
@@ -34,55 +49,27 @@ builder.Services.AddScoped<IBasicInfoBL, BasicInfoBL>();
 builder.Services.AddScoped<IInstituteBL, InstituteBL>();
 builder.Services.AddScoped<IProgramBL, ProgramBL>();
 builder.Services.AddScoped<IQualificationBL, QualificationBL>();
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddTransient<IEmailSender, EmailSender>(i =>
+    new EmailSender(
+        builder.Configuration["EmailSender:Host"] ?? string.Empty,
+        builder.Configuration.GetValue<int>("EmailSender:Port"),
+        builder.Configuration.GetValue<bool>("EmailSender:EnableSSL"),
+        builder.Configuration["EmailSender:UserName"] ?? string.Empty,
+        builder.Configuration["EmailSender:Password"] ?? string.Empty
+    )
+);
 builder.Services.AddScoped<IPasswordHasher<ApplicationUser>, PasswordHasher<ApplicationUser>>();
 builder.Services.AddCors(options => options.AddPolicy("Frontend", policy =>
     policy.WithOrigins(builder.Configuration["Frontend:Origin"] ?? "http://localhost:3000")
         .AllowAnyHeader()
-        .AllowAnyMethod()));
+        .AllowAnyMethod()
+        .AllowCredentials()));
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
 builder.Services.AddOpenApi();
 
 var app = builder.Build();
-//testing the database connectivity below: 
-//****************************************
-app.MapGet("/api/test-database", async (
-    ApplicationDbContext db,
-    CancellationToken cancellationToken) =>
-{
-    try
-    {
-        await using var connection =
-            (SqlConnection)db.CreateConnection();
 
-        // Open connection to SQL Server
-        await connection.OpenAsync(cancellationToken);
-
-        // Execute SQL query
-        using var command = new SqlCommand(
-            "SELECT DB_NAME()",
-            connection
-        );
-
-        var databaseName =
-            await command.ExecuteScalarAsync(cancellationToken);
-
-        return Results.Ok(new
-        {
-            success = true,
-            message = "Database connected successfully!",
-            database = databaseName
-        });
-    }
-    catch (Exception ex)
-    {
-        return Results.Problem(
-            title: "Database connection failed",
-            detail: ex.Message,
-            statusCode: 503
-        );
-    }
-});
-//****************************************
 
 // Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())
@@ -90,9 +77,12 @@ if (app.Environment.IsDevelopment())
     app.MapOpenApi();
 }
 
-app.UseHttpsRedirection();
+if (!app.Environment.IsDevelopment())
+{
+    app.UseHttpsRedirection();
+}
 app.UseCors("Frontend");
-
+app.UseSession();
 // Map attribute-routed controllers so their actions can receive HTTP requests.
 app.MapControllers();
 

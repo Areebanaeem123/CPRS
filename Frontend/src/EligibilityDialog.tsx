@@ -59,7 +59,7 @@ export function EligibilityDialog({ membership, onAgree, onClose }: { membership
   const [batch, setBatch] = useState('')
   const [session, setSession] = useState('')
   const detailsComplete = universityName.trim() !== '' && programName.trim() !== '' && Number.isFinite(Number(batch)) && Number(batch) >= 1900 && session !== ''
-  const canAgree = membership !== 'Computing Graduate' || !nceacAccredited || detailsComplete
+  const canAgree = membership !== 'Computing Graduate' || (nceacAccredited && detailsComplete)
 
   useEffect(() => {
     agreeRef.current?.focus()
@@ -97,7 +97,7 @@ export function EligibilityDialog({ membership, onAgree, onClose }: { membership
             </ol>
             <div className="eligibility-verification">
               <label className="wizard-check">
-                <input type="checkbox" checked={nceacAccredited} onChange={(event) => {
+                <input type="checkbox" checked={nceacAccredited} required aria-required="true" onChange={(event) => {
                   const checked = event.target.checked
                   setNceacAccredited(checked)
                   if (!checked) {
@@ -107,7 +107,7 @@ export function EligibilityDialog({ membership, onAgree, onClose }: { membership
                     setSession('')
                   }
                 }} />
-                <span>Is your university accredited by NCEAC?</span>
+                <span>Is your university accredited by NCEAC? <span className="required-star" aria-label="required">*</span></span>
               </label>
               {nceacAccredited ? (
                 <>
