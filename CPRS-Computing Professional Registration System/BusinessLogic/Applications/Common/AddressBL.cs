@@ -28,10 +28,10 @@ namespace CPRS_Business_Logic.AddressBL
                     .Where(m => m.Status == (short)StatusEnum.Active)
                     .OrderBy(m => m.Name)
                     .Select(m => new DropDownList
-                {
-                    Id = m.Id,
-                    Name = m.Name
-                }).ToList();
+                    {
+                        Id = m.Id,
+                        Name = m.Name
+                    }).ToList();
             }
         }
 
@@ -40,13 +40,13 @@ namespace CPRS_Business_Logic.AddressBL
         {
             using (var db = _dbContextFactory.CreateDbContext())
             {
-                    return db.Country
-                        .AsNoTracking()
-                        .Where(m => m.Id != PakistanCountryId
-                            && (!m.Status.HasValue || m.Status == (short)StatusEnum.Active))
-                        .OrderBy(m => m.Name)
-                        .Select(m => new DropDownList
-                {
+                return db.Country
+                    .AsNoTracking()
+                    .Where(m => m.Id != PakistanCountryId
+                        && (!m.Status.HasValue || m.Status == (short)StatusEnum.Active))
+                    .OrderBy(m => m.Name)
+                    .Select(m => new DropDownList
+                    {
                         Id = m.Id,
                         Name = m.Name
                     }).ToList();
@@ -57,13 +57,14 @@ namespace CPRS_Business_Logic.AddressBL
         {
             using (var db = _dbContextFactory.CreateDbContext())
             {
-                    return db.Region
-                        .AsNoTracking()
-                        .Where(m => m.CountryId == id && m.Status == (short)StatusEnum.Active)
-                        .OrderBy(m => m.Name)
-                        .Select(m => new DropDownList
-                {
-                        Id =(int)m.Id,
+                return db.Region
+                    .AsNoTracking()
+                    .Where(m => m.CountryId == id
+                        && (!m.Status.HasValue || m.Status == (short)StatusEnum.Active))
+                    .OrderBy(m => m.Name)
+                    .Select(m => new DropDownList
+                    {
+                        Id = (int)m.Id,
                         Name = m.Name
                     }).ToList();
             }
@@ -73,13 +74,14 @@ namespace CPRS_Business_Logic.AddressBL
         {
             using (var db = _dbContextFactory.CreateDbContext())
             {
-                    return db.District
-                        .AsNoTracking()
-                        .Where(m => m.RegionId == id && m.Status == (short)StatusEnum.Active)
-                        .OrderBy(m => m.Name)
-                        .Select(m => new DropDownList
-                {
-                        Id =(int) m.Id,
+                return db.District
+                    .AsNoTracking()
+                    .Where(m => m.RegionId == id
+                        && (!m.Status.HasValue || m.Status == (short)StatusEnum.Active))
+                    .OrderBy(m => m.Name)
+                    .Select(m => new DropDownList
+                    {
+                        Id = (int)m.Id,
                         Name = m.Name
                     }).ToList();
             }
@@ -89,12 +91,13 @@ namespace CPRS_Business_Logic.AddressBL
         {
             using (var db = _dbContextFactory.CreateDbContext())
             {
-                    return db.City
-                        .AsNoTracking()
-                        .Where(m => m.RegionId == id && m.Status == (short)StatusEnum.Active)
-                        .OrderBy(m => m.Name)
-                        .Select(m => new DropDownList
-                {
+                return db.City
+                    .AsNoTracking()
+                    .Where(m => m.RegionId == id
+                        && (!m.Status.HasValue || m.Status == (short)StatusEnum.Active))
+                    .OrderBy(m => m.Name)
+                    .Select(m => new DropDownList
+                    {
                         Id = (int)m.Id,
                         Name = m.Name
                     }).ToList();

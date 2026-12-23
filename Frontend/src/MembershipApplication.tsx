@@ -3,6 +3,15 @@ import { ArrowLeft, ArrowRight, Check, FileUp, PencilLine, ShieldCheck } from 'l
 
 export type Draft = Record<string, string>
 
+type AddressOption = { id: number; name: string }
+type MailingInfoLoad = {
+  draft: Draft
+  provinces: AddressOption[]
+  districts: AddressOption[]
+  cities: AddressOption[]
+}
+type MailingLocationOptions = { districts: AddressOption[]; cities: AddressOption[] }
+
 type FieldDef = {
   key: string
   label: string
@@ -37,6 +46,13 @@ const addressFields = (prefix: string): FieldDef[] => [
   { key: `${prefix}Address`, label: 'Complete address', type: 'textarea', placeholder: 'House no., street, area, sector', wide: true },
 ]
 
+const mailingFields: FieldDef[] = [
+  { key: 'mailingProvince', label: 'Province', type: 'select' },
+  { key: 'mailingDistrict', label: 'District', type: 'select' },
+  { key: 'mailingCity', label: 'City', type: 'select' },
+  { key: 'mailingAddress', label: 'Complete address', type: 'textarea', placeholder: 'House no., street, area, sector', wide: true },
+]
+
 const subSteps: SubStep[] = [
   {
     id: 'personal', group: 'Personal info', title: 'Personal details', description: 'Your details must match your CNIC or passport.',
@@ -60,7 +76,7 @@ const subSteps: SubStep[] = [
       { key: 'domicileCity', label: 'Domicile city' },
     ],
   },
-  { id: 'mailing', group: 'Personal info', title: 'Mailing address', description: 'Where your membership card and correspondence will be sent.', fields: addressFields('mailing') },
+  { id: 'mailing', group: 'Personal info', title: 'Mailing address', description: 'Where your membership card and correspondence will be sent.', fields: mailingFields },
   { id: 'permanent', group: 'Personal info', title: 'Permanent address', description: 'Your permanent residential address.', fields: addressFields('permanent') },
   {
     id: 'documents', group: 'Personal info', title: 'Identity documents', description: 'Upload clear scans or photos. Accepted formats: PDF, JPG or PNG.',
@@ -207,19 +223,26 @@ function visibleFields(step: SubStep, draft: Draft, membership: string) {
 
 const displayValue = (field: FieldDef, draft: Draft) => (field.compute ? field.compute(draft) : draft[field.key]) || '—'
 
-export function MembershipApplication({ membership, draft, readOnly = false, onChange, onCancel, onSubmit, onLoadBasicInfo, onSaveBasicInfo }: { membership: string; draft: Draft; readOnly?: boolean; onChange: (draft: Draft) => void; onCancel: () => void; onSubmit: () => void; onLoadBasicInfo: () => Promise<Draft>; onSaveBasicInfo: (draft: Draft) => Promise<void> }) {
+export function MembershipApplication({ membership, draft, readOnly = false, onChange, onCancel, onSubmit, onLoadBasicInfo, onSaveBasicInfo, onLoadMailingInfo, onLoadMailingOptions, onSaveMailingInfo }: { membership: string; draft: Draft; readOnly?: boolean; onChange: (draft: Draft) => void; onCancel: () => void; onSubmit: () => void; onLoadBasicInfo: () => Promise<Draft>; onSaveBasicInfo: (draft: Draft) => Promise<void>; onLoadMailingInfo: () => Promise<MailingInfoLoad>; onLoadMailingOptions: (provinceId: string) => Promise<MailingLocationOptions>; onSaveMailingInfo: (draft: Draft) => Promise<void> }) {
   const [index, setIndex] = useState(0)
   const [completed, setCompleted] = useState<Set<string>>(new Set())
   const [declared, setDeclared] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
   const [isLoadingBasicInfo, setIsLoadingBasicInfo] = useState(false)
+  const [isLoadingMailingInfo, setIsLoadingMailingInfo] = useState(false)
+  const [isLoadingMailingOptions, setIsLoadingMailingOptions] = useState(false)
+  const [mailingProvinceOptions, setMailingProvinceOptions] = useState<AddressOption[]>([])
+  const [mailingDistrictOptions, setMailingDistrictOptions] = useState<AddressOption[]>([])
+  const [mailingCityOptions, setMailingCityOptions] = useState<AddressOption[]>([])
   const [formError, setFormError] = useState('')
   const headingRef = useRef<HTMLHeadingElement>(null)
   const draftRef = useRef(draft)
   const onChangeRef = useRef(onChange)
+  const mailingOptionRequestRef = useRef(0)
   draftRef.current = draft
   onChangeRef.current = onChange
   const steps = applicationSteps(membership)
+  const step = steps[index]
 
   useEffect(() => {
     if (membership !== 'Computing Graduate') return
@@ -238,8 +261,54 @@ export function MembershipApplication({ membership, draft, readOnly = false, onC
 
     return () => { active = false }
   }, [membership, onLoadBasicInfo])
-  const step = steps[index]
+
+  useEffect(() => {
+    if (membership !== 'Computing Graduate' || step.id !== 'mailing') return
+    let active = true
+    setIsLoadingMailingInfo(true)
+    setFormError('')
+    onLoadMailingInfo()
+      .then((savedInfo) => {
+        if (!active) return
+        onChangeRef.current({ ...draftRef.current, ...savedInfo.draft })
+        setMailingProvinceOptions(savedInfo.provinces)
+        setMailingDistrictOptions(savedInfo.districts)
+        setMailingCityOptions(savedInfo.cities)
+      })
+      .catch((error: unknown) => {
+        if (active) setFormError(error instanceof Error ? error.message : 'Unable to load mailing information.')
+      })
+      .finally(() => {
+        if (active) setIsLoadingMailingInfo(false)
+      })
+
+    return () => { active = false }
+  }, [membership, step.id, onLoadMailingInfo])
+
   const set = (key: string, value: string) => onChange({ ...draft, [key]: value })
+  const setMailingProvince = (provinceId: string) => {
+    onChange({ ...draft, mailingProvince: provinceId, mailingDistrict: '', mailingCity: '' })
+    setMailingDistrictOptions([])
+    setMailingCityOptions([])
+    const requestId = ++mailingOptionRequestRef.current
+    if (!provinceId) return
+
+    setIsLoadingMailingOptions(true)
+    setFormError('')
+    onLoadMailingOptions(provinceId)
+      .then((options) => {
+        if (requestId !== mailingOptionRequestRef.current) return
+        setMailingDistrictOptions(options.districts)
+        setMailingCityOptions(options.cities)
+      })
+      .catch((error: unknown) => {
+        if (requestId === mailingOptionRequestRef.current)
+          setFormError(error instanceof Error ? error.message : 'Unable to load districts and cities.')
+      })
+      .finally(() => {
+        if (requestId === mailingOptionRequestRef.current) setIsLoadingMailingOptions(false)
+      })
+  }
 
   const goTo = (next: number) => {
     setIndex(next)
@@ -307,7 +376,7 @@ export function MembershipApplication({ membership, draft, readOnly = false, onC
 
   const handleContinue = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (isLoadingBasicInfo) return
+    if (isLoadingBasicInfo || isLoadingMailingInfo || isLoadingMailingOptions) return
     if (step.id === 'review') {
       const error = validateApplication()
       if (error) {
@@ -329,6 +398,18 @@ export function MembershipApplication({ membership, draft, readOnly = false, onC
         await onSaveBasicInfo(draft)
       } catch (saveError) {
         setFormError(saveError instanceof Error ? saveError.message : 'Unable to save basic information.')
+        return
+      } finally {
+        setIsSaving(false)
+      }
+    }
+    if (step.id === 'mailing' && membership === 'Computing Graduate') {
+      setIsSaving(true)
+      setFormError('')
+      try {
+        await onSaveMailingInfo(draft)
+      } catch (saveError) {
+        setFormError(saveError instanceof Error ? saveError.message : 'Unable to save mailing information.')
         return
       } finally {
         setIsSaving(false)
@@ -443,13 +524,24 @@ export function MembershipApplication({ membership, draft, readOnly = false, onC
                   applicantType: 'applicantTypeLocked',
                 }
                 const locked = step.id === 'personal' && membership === 'Computing Graduate' && draft[lockKey[field.key] ?? ''] === 'true'
-                return <WizardField key={field.key} field={field} draft={draft} locked={locked} onChange={(value) => set(field.key, value)} />
+                const mailingOptions = field.key === 'mailingProvince'
+                  ? mailingProvinceOptions
+                  : field.key === 'mailingDistrict'
+                    ? mailingDistrictOptions
+                    : field.key === 'mailingCity'
+                      ? mailingCityOptions
+                      : undefined
+                const mailingFieldLocked = step.id === 'mailing' && draft.mailingLocked === 'true'
+                return <WizardField key={field.key} field={field} draft={draft} locked={locked || mailingFieldLocked} options={mailingOptions} onChange={(value) => field.key === 'mailingProvince' && step.id === 'mailing' ? setMailingProvince(value) : set(field.key, value)} />
               })}
             </div>
           )
         )}
 
         {isLoadingBasicInfo && <p className="wizard-save-note" role="status">Loading saved personal information…</p>}
+        {isLoadingMailingInfo && <p className="wizard-save-note" role="status">Loading saved mailing information…</p>}
+        {isLoadingMailingOptions && <p className="wizard-save-note" role="status">Loading districts and cities…</p>}
+        {draft.mailingLocked === 'true' && step.id === 'mailing' && <p className="wizard-save-note" role="status">Your personal information is locked; mailing details cannot be changed.</p>}
         {formError && <p className="wizard-error" role="alert">{formError}</p>}
 
         {step.id === 'review' && (
@@ -462,18 +554,19 @@ export function MembershipApplication({ membership, draft, readOnly = false, onC
         <div className="wizard-actions">
           {index === 0 ? <button type="button" className="button-secondary" onClick={onCancel}>Cancel</button> : <button type="button" className="button-secondary" onClick={() => goTo(index - 1)}><ArrowLeft size={15} /> Back</button>}
           <span className="wizard-save-note"><ShieldCheck size={14} /> Draft kept in this preview session</span>
-          <button type="submit" className="button-primary" disabled={isSaving || isLoadingBasicInfo}>{isLoadingBasicInfo ? 'Loading…' : isSaving ? 'Saving…' : step.id === 'review' ? <>Submit application <Check size={15} /></> : <>Save & continue <ArrowRight size={15} /></>}</button>
+          <button type="submit" className="button-primary" disabled={isSaving || isLoadingBasicInfo || isLoadingMailingInfo || isLoadingMailingOptions}>{isLoadingBasicInfo || isLoadingMailingInfo || isLoadingMailingOptions ? 'Loading…' : isSaving ? 'Saving…' : step.id === 'review' ? <>Submit application <Check size={15} /></> : <>Save & continue <ArrowRight size={15} /></>}</button>
         </div>
       </form>
     </div>
   )
 }
 
-function WizardField({ field, draft, locked = false, onChange }: { field: FieldDef; draft: Draft; locked?: boolean; onChange: (value: string) => void }) {
+function WizardField({ field, draft, locked = false, options, onChange }: { field: FieldDef; draft: Draft; locked?: boolean; options?: AddressOption[]; onChange: (value: string) => void }) {
   const id = `field-${field.key}`
   const rawValue = draft[field.key] ?? ''
   const value = field.type === 'date' && rawValue.startsWith('0001-01-01') ? '' : rawValue
   const required = !field.optional && !field.compute
+  const selectOptions = options ?? field.options?.map((option) => ({ id: option, name: option }))
   const label = <span>{field.label}{field.optional && <em> (optional)</em>}</span>
   const className = `form-field wizard-field ${field.wide ? 'wide' : ''}`
 
@@ -506,10 +599,10 @@ function WizardField({ field, draft, locked = false, onChange }: { field: FieldD
       {field.type === 'select' ? (
         <select id={id} required={required} disabled={locked} value={value} onChange={(event) => onChange(event.target.value)}>
           <option value="" disabled>Select…</option>
-          {field.options?.map((option) => <option key={option}>{option}</option>)}
+          {selectOptions?.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
         </select>
       ) : field.type === 'textarea' ? (
-        <textarea id={id} rows={3} required={required} placeholder={field.placeholder} value={value} onChange={(event) => onChange(event.target.value)} />
+        <textarea id={id} rows={3} required={required} disabled={locked} placeholder={field.placeholder} value={value} onChange={(event) => onChange(event.target.value)} />
       ) : (
         <input id={id} type={field.type ?? 'text'} min={field.min ?? (field.type === 'number' ? 0 : undefined)} step={field.step} required={required} readOnly={locked} placeholder={field.placeholder} value={value} onChange={(event) => onChange(event.target.value)} />
       )}

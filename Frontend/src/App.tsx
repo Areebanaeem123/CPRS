@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { MembershipApplication, type Draft } from './MembershipApplication'
 import { EligibilityDialog } from './EligibilityDialog'
-import { forgotPassword, getBasicInformation as getBasicInformationApi, getCurrentUser, login, logout, register, resetPassword, saveBasicInformation as saveBasicInformationApi, type AuthUser, type BasicInfoPayload } from './api'
+import { forgotPassword, getBasicInformation as getBasicInformationApi, getMailingCities, getMailingDistricts, getMailingInformation as getMailingInformationApi, getMailingProvinces, getCurrentUser, login, logout, register, resetPassword, saveBasicInformation as saveBasicInformationApi, saveMailingInformation as saveMailingInformationApi, type AddressLookupOption, type AuthUser, type BasicInfoPayload, type MailingInfoPayload } from './api'
 import {
   ArrowLeft,
   ArrowRight,
@@ -434,6 +434,49 @@ function App() {
     await saveBasicInformationApi(payload)
   }
 
+  const loadCgMailingInformation = useCallback(async () => {
+    const [saved, provinces] = await Promise.all([
+      getMailingInformationApi(),
+      getMailingProvinces(),
+    ])
+    const [districts, cities]: [AddressLookupOption[], AddressLookupOption[]] = saved.provinceID > 0
+      ? await Promise.all([getMailingDistricts(saved.provinceID), getMailingCities(saved.provinceID)])
+      : [[], []]
+
+    return {
+      draft: {
+        mailingAddress: saved.address ?? '',
+        mailingProvince: saved.provinceID ? String(saved.provinceID) : '',
+        mailingDistrict: saved.districtID ? String(saved.districtID) : '',
+        mailingCity: saved.cityID ? String(saved.cityID) : '',
+        mailingCountryID: String(saved.countryID),
+        mailingLocked: String(saved.isLocked),
+      },
+      provinces,
+      districts,
+      cities,
+    }
+  }, [])
+
+  const loadCgMailingOptions = useCallback(async (provinceId: string) => {
+    const id = Number(provinceId)
+    if (!Number.isInteger(id) || id <= 0) return { districts: [], cities: [] }
+    const [districts, cities] = await Promise.all([getMailingDistricts(id), getMailingCities(id)])
+    return { districts, cities }
+  }, [])
+
+  const saveCgMailingInformation = async (draft: Draft) => {
+    const payload: MailingInfoPayload = {
+      Address: draft.mailingAddress.trim(),
+      CityID: Number(draft.mailingCity),
+      DistrictID: Number(draft.mailingDistrict),
+      ProvinceID: Number(draft.mailingProvince),
+      CountryID: Number(draft.mailingCountryID) || 0,
+      IsPakistani: draft.applicantType === 'Pakistani',
+    }
+    await saveMailingInformationApi(payload)
+  }
+
   const submitApplication = () => {
     if (!activeMembership) return
     const id = `CPC-2026-${String(Math.floor(Math.random() * 80000) + 10000)}`
@@ -644,7 +687,7 @@ function App() {
           {section === 'My application' && activeMembership && <>
             <div className="welcome-row"><div><div className="eyebrow">MEMBERSHIP APPLICATION</div><h1>{activeMembership}</h1><p>{activeApplication?.membership === activeMembership ? 'This submitted application is available in view-only mode.' : 'Complete each step below. You can go back and edit any completed step before submitting.'}</p></div></div>
             {activeMembership === 'Computing Graduate' || activeMembership === 'Computing Associate' || activeMembership === 'Computing Professional'
-              ? <MembershipApplication key={`${activeMembership}-${activeApplication?.id ?? 'draft'}`} membership={activeMembership} draft={activeApplication?.membership === activeMembership ? activeApplication.draft ?? {} : drafts[activeMembership] ?? {}} readOnly={activeApplication?.membership === activeMembership} onChange={(next) => updateApplicationDraft(activeMembership, next)} onCancel={() => { setActiveMembership(null); setActiveApplicationId(null); navigate('Overview') }} onSubmit={submitApplication} onLoadBasicInfo={loadCgBasicInformation} onSaveBasicInfo={saveCgBasicInformation} />
+              ? <MembershipApplication key={`${activeMembership}-${activeApplication?.id ?? 'draft'}`} membership={activeMembership} draft={activeApplication?.membership === activeMembership ? activeApplication.draft ?? {} : drafts[activeMembership] ?? {}} readOnly={activeApplication?.membership === activeMembership} onChange={(next) => updateApplicationDraft(activeMembership, next)} onCancel={() => { setActiveMembership(null); setActiveApplicationId(null); navigate('Overview') }} onSubmit={submitApplication} onLoadBasicInfo={loadCgBasicInformation} onSaveBasicInfo={saveCgBasicInformation} onLoadMailingInfo={loadCgMailingInformation} onLoadMailingOptions={loadCgMailingOptions} onSaveMailingInfo={saveCgMailingInformation} />
               : <div className="panel portal-pending"><span className="support-icon"><GraduationCap size={19} /></span><h2>{activeMembership} portal</h2><p>This membership application is being set up. The Computing Graduate, Computing Professional, and Computing Associate portals are available now.</p><div className="portal-pending-actions"><button className="button-secondary" onClick={() => { setActiveMembership(null); navigate('Overview') }}><ArrowLeft size={15} /> Back to overview</button><button className="button-primary" onClick={() => applyFor('Computing Professional')}>Apply as Computing Professional <ArrowRight size={15} /></button></div></div>}
           </>}
 

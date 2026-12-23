@@ -251,6 +251,25 @@ namespace CPRS_Business_Logic.Basic_Information
         private static string? PreserveExistingWhenEmpty(string? submittedValue, string? savedValue) =>
             string.IsNullOrWhiteSpace(submittedValue) ? savedValue : submittedValue.Trim();
         
+        public async Task<MailingInfoReadDTO> GetMailingInfoAsync(string userId, CancellationToken cancellationToken)
+        {
+            await using var db = new CPRS_DatabaseContext();
+            return await db.Person
+                .AsNoTracking()
+                .Where(item => item.LoginId == userId)
+                .Select(item => new MailingInfoReadDTO
+                {
+                    Address = item.MailingAddress == null ? null : item.MailingAddress.Address1,
+                    CityID = item.MailingAddress == null ? 0 : (int)(item.MailingAddress.CityId ?? 0),
+                    DistrictID = item.MailingAddress == null ? 0 : item.MailingAddress.DistrictId ?? 0,
+                    ProvinceID = item.MailingAddress == null ? 0 : (int)(item.MailingAddress.RegionId ?? 0),
+                    CountryID = item.MailingAddress == null ? 0 : item.MailingAddress.CountryId ?? 0,
+                    IsLocked = item.Islocked == true
+                })
+                .SingleOrDefaultAsync(cancellationToken)
+                ?? new MailingInfoReadDTO();
+        }
+
         public async Task<(int StatusCode, JsonReturnDTO Response)> SaveMailingInfoAsync(
             string userId,
             MailingInfoDTO model,

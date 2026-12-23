@@ -59,6 +59,26 @@ export type BasicInfoReadModel = {
   applicantTypeLocked: boolean
 }
 
+export type AddressLookupOption = { id: number; name: string }
+
+export type MailingInfoReadModel = {
+  address: string | null
+  cityID: number
+  districtID: number
+  provinceID: number
+  countryID: number
+  isLocked: boolean
+}
+
+export type MailingInfoPayload = {
+  Address: string
+  CityID: number
+  DistrictID: number
+  ProvinceID: number
+  CountryID: number
+  IsPakistani: boolean
+}
+
 type ProblemBody = {
   title?: string
   message?: string
@@ -131,6 +151,21 @@ export const login = (email: string, password: string) =>
 
 export const getBasicInformation = () =>
   request<BasicInfoReadModel>('/api/computing-graduate/basic-information')
+
+export const getMailingInformation = () =>
+  request<MailingInfoReadModel>('/api/computing-graduate/mailing-information')
+
+export const getMailingProvinces = () =>
+  request<AddressLookupOption[]>('/api/computing-graduate/lookups/provinces')
+
+export const getMailingDistricts = (provinceId: number) =>
+  request<AddressLookupOption[]>(`/api/computing-graduate/lookups/provinces/${provinceId}/districts`)
+
+export const getMailingCities = (provinceId: number) =>
+  request<AddressLookupOption[]>(`/api/computing-graduate/lookups/provinces/${provinceId}/cities`)
+
+export const saveMailingInformation = (payload: MailingInfoPayload) =>
+  request<{ icon: string; message: string; title: string }>('/api/computing-graduate/mailing-information', payload)
 
 export const saveBasicInformation = (payload: BasicInfoPayload) =>
   request<{ icon: string; message: string; title: string }>('/api/computing-graduate/basic-information', payload)
