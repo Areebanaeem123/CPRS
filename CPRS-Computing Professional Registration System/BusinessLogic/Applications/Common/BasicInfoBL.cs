@@ -20,7 +20,7 @@ using System.Threading.Tasks;
 
 namespace CPRS_Business_Logic.Basic_Information
 {
-    public class BasicInfoBL: IBasicInfoBL
+    public class BasicInfoBL : IBasicInfoBL
     {
         public async Task<BasicInfoReadDTO> GetBasicInfoAsync(string userId, CancellationToken cancellationToken)
         {
@@ -250,7 +250,7 @@ namespace CPRS_Business_Logic.Basic_Information
 
         private static string? PreserveExistingWhenEmpty(string? submittedValue, string? savedValue) =>
             string.IsNullOrWhiteSpace(submittedValue) ? savedValue : submittedValue.Trim();
-        
+
         public async Task<MailingInfoReadDTO> GetMailingInfoAsync(string userId, CancellationToken cancellationToken)
         {
             await using var db = new CPRS_DatabaseContext();
@@ -382,6 +382,25 @@ namespace CPRS_Business_Logic.Basic_Information
                 ? Failure(StatusCodes.Status409Conflict, "Person information changed while saving mailing information.")
                 : Success("Your data has been saved successfully");
         }
+        public async Task<DomicileInfoReadDTO> GetDomicileAddressAsync(string userId, CancellationToken cancellationToken)
+        {
+            await using var db = new CPRS_DatabaseContext();
+            return await db.Person
+                .AsNoTracking()
+                .Where(item => item.LoginId == userId)
+                .Select(item => new DomicileInfoReadDTO
+                {
+                    PermanentAddress = item.DomicileDetail == null ? null : item.DomicileDetail.Address1,
+                    CityID = item.DomicileDetail == null ? 0 : (int)(item.DomicileDetail.CityId ?? 0),
+                    DistrictID = item.DomicileDetail == null ? 0 : item.DomicileDetail.DistrictId ?? 0,
+                    DomicileProvinceID = item.DomicileDetail == null ? 0 : (int)(item.DomicileDetail.RegionId ?? 0),
+                    CountryID = item.DomicileDetail == null ? 0 : item.DomicileDetail.CountryId ?? 0,
+                    IsLocked = item.Islocked == true
+                })
+                .SingleOrDefaultAsync(cancellationToken)
+                ?? new DomicileInfoReadDTO();
+        }
+
         public async Task<(int StatusCode, JsonReturnDTO Response)> SaveDomicileInfoAsync(
             string userId,
             DomicileInfoDTO model,
@@ -517,7 +536,7 @@ namespace CPRS_Business_Logic.Basic_Information
                             var applicantPhoto = db.PersonPhoto.SingleOrDefault(m => m.PersonId == person.Id);
                             if (applicantPhoto == null)
                             {
-                                if(model.ApplicantPhoto==null)
+                                if (model.ApplicantPhoto == null)
                                 {
                                     trans.Rollback();
                                     return new JsonReturnDTO { icon = JsonIconEnum.error.ToString(), message = "Please Upload all the Documents", title = "Error" };
@@ -531,7 +550,7 @@ namespace CPRS_Business_Logic.Basic_Information
                                 };
                                 db.PersonPhoto.Add(personPhoto);
                             }
-                            else if(model.ApplicantPhoto!=null)
+                            else if (model.ApplicantPhoto != null)
                             {
                                 if (model.ApplicantPhoto != null)
                                 {
@@ -543,29 +562,29 @@ namespace CPRS_Business_Logic.Basic_Information
 
                             var applicantDocument = db.PersonDocument.SingleOrDefault(m => m.PersonId == person.Id);
                             if (applicantDocument == null)
-                            {  
-                                if(model.CnicFront==null || model.CnicBack==null)
+                            {
+                                if (model.CnicFront == null || model.CnicBack == null)
                                 {
                                     trans.Rollback();
                                     return new JsonReturnDTO { icon = JsonIconEnum.error.ToString(), message = "Please Upload all the Documents", title = "Error" };
                                 }
-                                    PersonDocument personDocument = new PersonDocument
-                                    {
-                                        PersonId = person.Id,
-                                        CnicFront = model.CnicFront,
-                                        CnicBack = model.CnicBack,
-                                        EntryDate = DateTime.Now,
-                                        IsDone = true,
-                                        Status = (short)StatusEnum.Active
-                                    };
-                                    db.PersonDocument.Add(personDocument);                                                            
-                            }                         
+                                PersonDocument personDocument = new PersonDocument
+                                {
+                                    PersonId = person.Id,
+                                    CnicFront = model.CnicFront,
+                                    CnicBack = model.CnicBack,
+                                    EntryDate = DateTime.Now,
+                                    IsDone = true,
+                                    Status = (short)StatusEnum.Active
+                                };
+                                db.PersonDocument.Add(personDocument);
+                            }
                             else if (model.CnicFront != null && model.CnicBack != null)
                             {
-                                    applicantDocument.CnicFront = model.CnicFront;
-                                    applicantDocument.CnicBack = model.CnicBack;
-                                    applicantDocument.EntryDate = DateTime.Now;
-                                    //db.Entry(applicantDocument).State=EntityState.Modified; //To modify the databse state
+                                applicantDocument.CnicFront = model.CnicFront;
+                                applicantDocument.CnicBack = model.CnicBack;
+                                applicantDocument.EntryDate = DateTime.Now;
+                                //db.Entry(applicantDocument).State=EntityState.Modified; //To modify the databse state
                             }
 
                             db.SaveChanges();
@@ -606,7 +625,7 @@ namespace CPRS_Business_Logic.Basic_Information
         }
 
 
-        public UserStatisticsDTO UserInfoStatistics (string UserId, UserStatisticsDTO model)
+        public UserStatisticsDTO UserInfoStatistics(string UserId, UserStatisticsDTO model)
         {
             using (CPRS_DatabaseContext db = new CPRS_DatabaseContext())
             {
@@ -616,20 +635,20 @@ namespace CPRS_Business_Logic.Basic_Information
                     .OrderByDescending(m => m.CreatedDate)
                     .ThenByDescending(m => m.Id)
                     .Select(m => new
-                {
-                    PersonId = m.PersonId,
-                    PersonName = m.Person.Name,
-                    PhoneNumber = m.Person.PhoneNumber,
-                    Email = m.Person.Email,
-                    m.CreatedDate,
-                    m.Status,
-                    SubmittedDate = m.MemChangeSet
+                    {
+                        PersonId = m.PersonId,
+                        PersonName = m.Person.Name,
+                        PhoneNumber = m.Person.PhoneNumber,
+                        Email = m.Person.Email,
+                        m.CreatedDate,
+                        m.Status,
+                        SubmittedDate = m.MemChangeSet
                         .Where(status => status.MemStatus.StatusNavigation.EnumId == (short)MemApplicationStatusEnum.Application_Submission
                             && status.IsLatest == true)
                         .OrderByDescending(status => status.Id)
                         .Select(status => status.EntryDate)
                         .FirstOrDefault()
-                })
+                    })
                 .FirstOrDefault();
                 if (application == null)
                 {
@@ -726,7 +745,7 @@ namespace CPRS_Business_Logic.Basic_Information
             {
                 using (CPRS_DatabaseContext db = new CPRS_DatabaseContext())
                 {
-                    
+
 
                     var person = db.Person.SingleOrDefault(m => m.LoginId == userId);
                     if (person != null)
@@ -735,36 +754,36 @@ namespace CPRS_Business_Logic.Basic_Information
                         model.FatherName = person.FatherName;
                         model.MotherName = person.MotherName;
 
-                        if(person.Cnic != null)
+                        if (person.Cnic != null)
                         {
                             model.CNIC = person.Cnic;
                         }
                         else
                         {
-                            model.CNIC= person.PassportNumber;
+                            model.CNIC = person.PassportNumber;
                         }
 
-                        if(person.Dob != null)
+                        if (person.Dob != null)
                             model.DOB = person.Dob;
                         model.Email = person.Email;
                         model.NationalityID = person.Nationality;
                         model.PhoneNumber = person.PhoneNumber;
-                        if(person.Religion != null)
+                        if (person.Religion != null)
                             model.ReligionID = (short)person.Religion;
-                        if(person.GenderId != null)
+                        if (person.GenderId != null)
                             model.GenderID = (short)person.GenderId;
                         if (person.IsPakistani != null)
                             model.IsPakistani = (bool)person.IsPakistani;
                         if (person.IsDone != null)
                             model.IsDone = (bool)person.IsDone;
-                        
+
                     }
 
                     return model;
 
                 }
             }
-            catch 
+            catch
             {
                 return model;
             }
@@ -778,14 +797,14 @@ namespace CPRS_Business_Logic.Basic_Information
                     .Where(person => person.LoginId == userId)
                     .OrderBy(person => person.Id)
                     .Select(person => new
-                {
-                    Address = person.MailingAddress.Address1,
-                    CityId = person.MailingAddress.CityId,
-                    DistrictId = person.MailingAddress.DistrictId,
-                    RegionId = person.MailingAddress.RegionId,
-                    CountryId = person.MailingAddress.CountryId,
-                    IsDone = person.MailingAddress.IsDone
-                })
+                    {
+                        Address = person.MailingAddress.Address1,
+                        CityId = person.MailingAddress.CityId,
+                        DistrictId = person.MailingAddress.DistrictId,
+                        RegionId = person.MailingAddress.RegionId,
+                        CountryId = person.MailingAddress.CountryId,
+                        IsDone = person.MailingAddress.IsDone
+                    })
                 .FirstOrDefault();
 
                 if (address == null)
@@ -814,14 +833,14 @@ namespace CPRS_Business_Logic.Basic_Information
                     .Where(person => person.LoginId == userId)
                     .OrderBy(person => person.Id)
                     .Select(person => new
-                {
-                    Address = person.DomicileDetail.Address1,
-                    CityId = person.DomicileDetail.CityId,
-                    DistrictId = person.DomicileDetail.DistrictId,
-                    RegionId = person.DomicileDetail.RegionId,
-                    CountryId = person.DomicileDetail.CountryId,
-                    IsDone = person.DomicileDetail.IsDone
-                })
+                    {
+                        Address = person.DomicileDetail.Address1,
+                        CityId = person.DomicileDetail.CityId,
+                        DistrictId = person.DomicileDetail.DistrictId,
+                        RegionId = person.DomicileDetail.RegionId,
+                        CountryId = person.DomicileDetail.CountryId,
+                        IsDone = person.DomicileDetail.IsDone
+                    })
                 .FirstOrDefault();
 
                 if (address == null)
@@ -898,20 +917,20 @@ namespace CPRS_Business_Logic.Basic_Information
                     .Where(m => m.LoginId == userId)
                     .OrderBy(m => m.Id)
                     .Select(m => new
-                {
-                    m.Name,
-                    m.FatherName,
-                    m.MotherName,
-                    m.Cnic,
-                    m.PassportNumber,
-                    m.Dob,
-                    m.Email,
-                    m.Nationality,
-                    m.PhoneNumber,
-                    m.Religion,
-                    m.GenderId,
-                    m.IsPakistani
-                })
+                    {
+                        m.Name,
+                        m.FatherName,
+                        m.MotherName,
+                        m.Cnic,
+                        m.PassportNumber,
+                        m.Dob,
+                        m.Email,
+                        m.Nationality,
+                        m.PhoneNumber,
+                        m.Religion,
+                        m.GenderId,
+                        m.IsPakistani
+                    })
                 .FirstOrDefault();
                 if (person == null)
                 {
@@ -948,13 +967,13 @@ namespace CPRS_Business_Logic.Basic_Information
                     .Where(person => person.LoginId == userId)
                     .OrderBy(person => person.Id)
                     .Select(person => new
-                {
-                    Address = person.MailingAddress.Address1,
-                    City = person.MailingAddress.City.Name,
-                    District = person.MailingAddress.District.Name,
-                    Province = person.MailingAddress.Region.Name,
-                    Country = person.MailingAddress.Country.Name
-                })
+                    {
+                        Address = person.MailingAddress.Address1,
+                        City = person.MailingAddress.City.Name,
+                        District = person.MailingAddress.District.Name,
+                        Province = person.MailingAddress.Region.Name,
+                        Country = person.MailingAddress.Country.Name
+                    })
                 .FirstOrDefault();
 
                 if (address == null)
@@ -982,13 +1001,13 @@ namespace CPRS_Business_Logic.Basic_Information
                     .Where(person => person.LoginId == userId)
                     .OrderBy(person => person.Id)
                     .Select(person => new
-                {
-                    Address = person.DomicileDetail.Address1,
-                    City = person.DomicileDetail.City.Name,
-                    District = person.DomicileDetail.District.Name,
-                    Province = person.DomicileDetail.Region.Name,
-                    Country = person.DomicileDetail.Country.Name
-                })
+                    {
+                        Address = person.DomicileDetail.Address1,
+                        City = person.DomicileDetail.City.Name,
+                        District = person.DomicileDetail.District.Name,
+                        Province = person.DomicileDetail.Region.Name,
+                        Country = person.DomicileDetail.Country.Name
+                    })
                 .FirstOrDefault();
 
                 if (address == null)

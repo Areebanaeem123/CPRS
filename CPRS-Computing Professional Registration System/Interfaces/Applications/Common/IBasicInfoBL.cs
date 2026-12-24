@@ -16,9 +16,10 @@ namespace Interfaces.Basic_Information
         Task<(int StatusCode, JsonReturnDTO Response)> SaveBasicInfoAsync(string userId, BasicInfoDTO model, CancellationToken cancellationToken);
         Task<MailingInfoReadDTO> GetMailingInfoAsync(string userId, CancellationToken cancellationToken);
         Task<(int StatusCode, JsonReturnDTO Response)> SaveMailingInfoAsync(string userId, MailingInfoDTO model, CancellationToken cancellationToken);
+        Task<DomicileInfoReadDTO> GetDomicileAddressAsync(string userId, CancellationToken cancellationToken);
         Task<(int StatusCode, JsonReturnDTO Response)> SaveDomicileInfoAsync(string userId, DomicileInfoDTO model, CancellationToken cancellationToken);
         JsonReturnDTO SaveUploadDocument(string UserId, DocumentUploadDTO model);
 
-        UserStatisticsDTO UserInfoStatistics(string UserId,UserStatisticsDTO model);
+        UserStatisticsDTO UserInfoStatistics(string UserId, UserStatisticsDTO model);
     }
 }

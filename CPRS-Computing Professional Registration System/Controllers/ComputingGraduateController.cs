@@ -96,6 +96,17 @@ public sealed class ComputingGraduateController(
         return StatusCode(result.StatusCode, result.Response);
     }
 
+    [HttpGet("domicile-address")]
+    public async Task<IActionResult> GetDomicileAddress(CancellationToken cancellationToken)
+    {
+        var userId = currentUser.UserId;
+        if (string.IsNullOrWhiteSpace(userId))
+            return Unauthorized();
+
+        var result = await basicInfoBL.GetDomicileAddressAsync(userId, cancellationToken);
+        return Ok(result);
+    }
+
     [HttpPost("domicile-address")]
     public async Task<IActionResult> SaveDomicileAddress(
         [FromBody] DomicileInfoDTO? request,

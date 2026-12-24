@@ -1,210 +1,234 @@
 export const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? 'http://localhost:5185'
 
 export type AuthUser = {
-  name: string
-  email: string
-  phoneNumber: string
-  message: string
+    name: string
+    email: string
+    phoneNumber: string
+    message: string
 }
 
 export type AuthMessage = {
-  message: string
+    message: string
 }
 
 export type RegisterPayload = {
-  name: string
-  fatherName: string
-  mobileNumber: string
-  email: string
-  password: string
-  confirmPassword: string
-  isPakistani: boolean
-  cnic: string | null
-  passportNumber: string | null
-  acceptedDisclaimer: boolean
+    name: string
+    fatherName: string
+    mobileNumber: string
+    email: string
+    password: string
+    confirmPassword: string
+    isPakistani: boolean
+    cnic: string | null
+    passportNumber: string | null
+    acceptedDisclaimer: boolean
 }
 
 export type BasicInfoPayload = {
-  ApplicantName: string
-  FatherName: string
-  MotherName: string
-  CNIC: string | null
-  DOB: string
-  Email: string
-  NationalityID: string
-  PhoneNumber: string
-  PassportNumber: string | null
-  IsPakistani: boolean | null
-  ReligionID: number
-  GenderID: number
+    ApplicantName: string
+    FatherName: string
+    MotherName: string
+    CNIC: string | null
+    DOB: string
+    Email: string
+    NationalityID: string
+    PhoneNumber: string
+    PassportNumber: string | null
+    IsPakistani: boolean | null
+    ReligionID: number
+    GenderID: number
 }
 
 export type BasicInfoReadModel = {
-  applicantName: string | null
-  fatherName: string | null
-  motherName: string | null
-  cnic: string | null
-  passportNumber: string | null
-  dob: string | null
-  email: string | null
-  nationalityID: string | null
-  phoneNumber: string | null
-  isPakistani: boolean | null
-  religionID: number | null
-  genderID: number | null
-  applicantNameLocked: boolean
-  cnicLocked: boolean
-  passportNumberLocked: boolean
-  emailLocked: boolean
-  applicantTypeLocked: boolean
+    applicantName: string | null
+    fatherName: string | null
+    motherName: string | null
+    cnic: string | null
+    passportNumber: string | null
+    dob: string | null
+    email: string | null
+    nationalityID: string | null
+    phoneNumber: string | null
+    isPakistani: boolean | null
+    religionID: number | null
+    genderID: number | null
+    applicantNameLocked: boolean
+    cnicLocked: boolean
+    passportNumberLocked: boolean
+    emailLocked: boolean
+    applicantTypeLocked: boolean
 }
 
 export type AddressLookupOption = { id: number; name: string }
 
 export type MailingInfoReadModel = {
-  address: string | null
-  cityID: number
-  districtID: number
-  provinceID: number
-  countryID: number
-  isLocked: boolean
+    address: string | null
+    cityID: number
+    districtID: number
+    provinceID: number
+    countryID: number
+    isLocked: boolean
 }
 
 export type MailingInfoPayload = {
-  Address: string
-  CityID: number
-  DistrictID: number
-  ProvinceID: number
-  CountryID: number
-  IsPakistani: boolean
+    Address: string
+    CityID: number
+    DistrictID: number
+    ProvinceID: number
+    CountryID: number
+    IsPakistani: boolean
 }
 
 type ProblemBody = {
-  title?: string
-  message?: string
-  detail?: string
-  code?: string
-  errors?: Record<string, string[] | string>
+    title?: string
+    message?: string
+    detail?: string
+    code?: string
+    errors?: Record<string, string[] | string>
 }
 
 export class ApiError extends Error {
-  status: number
-  code?: string
+    status: number
+    code?: string
 
-  constructor(message: string, status = 0, code?: string) {
-    super(message)
-    this.name = 'ApiError'
-    this.status = status
-    this.code = code
-  }
+    constructor(message: string, status = 0, code?: string) {
+        super(message)
+        this.name = 'ApiError'
+        this.status = status
+        this.code = code
+    }
 }
 
 function extractMessage(data: unknown): string | undefined {
-  if (!data || typeof data !== 'object') return undefined
-  const problem = data as ProblemBody
-  if (problem.errors) {
-    for (const value of Object.values(problem.errors)) {
-      const message = Array.isArray(value) ? value[0] : value
-      if (message) return message
+    if (!data || typeof data !== 'object') return undefined
+    const problem = data as ProblemBody
+    if (problem.errors) {
+        for (const value of Object.values(problem.errors)) {
+            const message = Array.isArray(value) ? value[0] : value
+            if (message) return message
+        }
     }
-  }
-  return problem.message || problem.detail || problem.title
+    return problem.message || problem.detail || problem.title
 }
 
 async function request<T>(path: string, body?: unknown): Promise<T> {
-  let response: Response
-  try {
-    response = await fetch(`${API_BASE_URL}${path}`, {
-      method: body === undefined ? 'GET' : 'POST',
-      credentials: 'include',
-      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    })
-  } catch {
-    throw new ApiError(`Unable to reach the server at ${API_BASE_URL}. Make sure the backend is running.`)
-  }
-
-  const text = await response.text()
-  let data: unknown = null
-  if (text) {
+    let response: Response
     try {
-      data = JSON.parse(text)
+        response = await fetch(`${API_BASE_URL}${path}`, {
+            method: body === undefined ? 'GET' : 'POST',
+            credentials: 'include',
+            headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+            body: body === undefined ? undefined : JSON.stringify(body),
+        })
     } catch {
-      data = null
+        throw new ApiError(`Unable to reach the server at ${API_BASE_URL}. Make sure the backend is running.`)
     }
-  }
 
-  if (!response.ok) {
-    const message = extractMessage(data) ?? `Request failed with status ${response.status}.`
-    const code = data && typeof data === 'object' ? (data as ProblemBody).code : undefined
-    throw new ApiError(message, response.status, code)
-  }
+    const text = await response.text()
+    let data: unknown = null
+    if (text) {
+        try {
+            data = JSON.parse(text)
+        } catch {
+            data = null
+        }
+    }
 
-  return data as T
+    if (!response.ok) {
+        const message = extractMessage(data) ?? `Request failed with status ${response.status}.`
+        const code = data && typeof data === 'object' ? (data as ProblemBody).code : undefined
+        throw new ApiError(message, response.status, code)
+    }
+
+    return data as T
 }
 
 export const register = (payload: RegisterPayload) =>
-  request<AuthMessage>('/api/auth/register', payload)
+    request<AuthMessage>('/api/auth/register', payload)
 
 export const login = (email: string, password: string) =>
-  request<AuthUser>('/api/auth/login', { email, password })
+    request<AuthUser>('/api/auth/login', { email, password })
 
 export const getBasicInformation = () =>
-  request<BasicInfoReadModel>('/api/computing-graduate/basic-information')
+    request<BasicInfoReadModel>('/api/computing-graduate/basic-information')
 
 export const getMailingInformation = () =>
-  request<MailingInfoReadModel>('/api/computing-graduate/mailing-information')
+    request<MailingInfoReadModel>('/api/computing-graduate/mailing-information')
 
 export const getMailingProvinces = () =>
-  request<AddressLookupOption[]>('/api/computing-graduate/lookups/provinces')
+    request<AddressLookupOption[]>('/api/computing-graduate/lookups/provinces')
 
 export const getMailingDistricts = (provinceId: number) =>
-  request<AddressLookupOption[]>(`/api/computing-graduate/lookups/provinces/${provinceId}/districts`)
+    request<AddressLookupOption[]>(`/api/computing-graduate/lookups/provinces/${provinceId}/districts`)
 
 export const getMailingCities = (provinceId: number) =>
-  request<AddressLookupOption[]>(`/api/computing-graduate/lookups/provinces/${provinceId}/cities`)
+    request<AddressLookupOption[]>(`/api/computing-graduate/lookups/provinces/${provinceId}/cities`)
 
 export const saveMailingInformation = (payload: MailingInfoPayload) =>
-  request<{ icon: string; message: string; title: string }>('/api/computing-graduate/mailing-information', payload)
+    request<{ icon: string; message: string; title: string }>('/api/computing-graduate/mailing-information', payload)
+
+export type DomicileInfoReadModel = {
+    permanentAddress: string | null
+    cityID: number
+    districtID: number
+    domicileProvinceID: number
+    countryID: number
+    isLocked: boolean
+}
+
+export type DomicileInfoPayload = {
+    PermanentAddress: string
+    CityID: number
+    DistrictID: number
+    DomicileProvinceID: number
+    CountryID: number
+    IsPakistani: boolean
+}
+
+export const getDomicileInformation = () =>
+    request<DomicileInfoReadModel>('/api/computing-graduate/domicile-address')
+
+export const saveDomicileInformation = (payload: DomicileInfoPayload) =>
+    request<{ icon: string; message: string; title: string }>('/api/computing-graduate/domicile-address', payload)
 
 export const saveBasicInformation = (payload: BasicInfoPayload) =>
-  request<{ icon: string; message: string; title: string }>('/api/computing-graduate/basic-information', payload)
+    request<{ icon: string; message: string; title: string }>('/api/computing-graduate/basic-information', payload)
 
 export const resendVerification = (email: string) =>
-  request<AuthMessage>('/api/auth/resend-verification', { email })
+    request<AuthMessage>('/api/auth/resend-verification', { email })
 
 export const forgotPassword = (email: string) =>
-  request<AuthMessage>('/api/auth/forgot-password', { email })
+    request<AuthMessage>('/api/auth/forgot-password', { email })
 
 export const resetPassword = (payload: { email: string; password: string; confirmPassword: string; code: string }) =>
-  request<AuthMessage>('/api/auth/reset-password', payload)
+    request<AuthMessage>('/api/auth/reset-password', payload)
 
 export const getCurrentUser = async (): Promise<AuthUser | null> => {
-  let response: Response
-  try {
-    response = await fetch(`${API_BASE_URL}/api/auth/me`, { credentials: 'include' })
-  } catch {
-    throw new ApiError(`Unable to reach the server at ${API_BASE_URL}. Make sure the backend is running.`)
-  }
-
-  if (response.status === 401) return null
-  if (response.status === 204) return null
-
-  const text = await response.text()
-  let data: unknown = null
-  if (text) {
+    let response: Response
     try {
-      data = JSON.parse(text)
+        response = await fetch(`${API_BASE_URL}/api/auth/me`, { credentials: 'include' })
     } catch {
-      data = null
+        throw new ApiError(`Unable to reach the server at ${API_BASE_URL}. Make sure the backend is running.`)
     }
-  }
 
-  if (!response.ok) {
-    throw new ApiError(extractMessage(data) ?? `Request failed with status ${response.status}.`, response.status)
-  }
+    if (response.status === 401) return null
+    if (response.status === 204) return null
 
-  return data as AuthUser
+    const text = await response.text()
+    let data: unknown = null
+    if (text) {
+        try {
+            data = JSON.parse(text)
+        } catch {
+            data = null
+        }
+    }
+
+    if (!response.ok) {
+        throw new ApiError(extractMessage(data) ?? `Request failed with status ${response.status}.`, response.status)
+    }
+
+    return data as AuthUser
 }
 
 export const logout = () => request<void>('/api/auth/logout', {})
