@@ -1,4 +1,4 @@
-﻿using DTO.Qualification;
+using DTO.Qualification;
 using System;
 using System.Collections.Generic;
 using System.Text;
@@ -54,17 +54,19 @@ namespace CPRS_Computing_Professional_Registration_System.BusinessLogic.Applicat
                 return new StringReturnDTO { IsError = true, message = "Sign in before applying." };
 
             if (model.InstituteID <= 0 || model.ProgramCategoryID <= 0 ||
-                model.IntakeBatchYear < 1975 || model.IntakeBatchYear > DateTime.Now.Year - 4 ||
+                model.IntakeBatchYear < 1975 ||
                 model.IntakeBatchSession is not (int)SessionEnum.Spring and not (int)SessionEnum.Fall)
             {
                 return new StringReturnDTO { IsError = true, message = "Choose valid graduate application details." };
             }
-            if (model.CompletionYear < model.IntakeBatchYear)
+            var minimumCompletionYear = model.IntakeBatchYear +
+                (model.IntakeBatchSession == (int)SessionEnum.Spring ? 3 : 4);
+            if (model.CompletionYear < minimumCompletionYear)
             {
                 return new StringReturnDTO
                 {
                     IsError = true,
-                    message = "Completion year cannot be earlier than the batch year."
+                    message = $"Completion year must be at least {minimumCompletionYear - model.IntakeBatchYear} years after the batch year ({minimumCompletionYear} or later)."
                 };
             }
             if (model.CompletionYear > DateTime.Now.Year)
@@ -119,15 +121,6 @@ namespace CPRS_Computing_Professional_Registration_System.BusinessLogic.Applicat
             {
                 return new StringReturnDTO { IsError = true, message = "Choose a valid university and program." };
             }
-            if (institute.IsAffiliated && institute.DegreeAwardingInstituteId is null)
-            {
-                return new StringReturnDTO
-                {
-                    IsError = true,
-                    message = "The selected affiliated institution has no degree-awarding institution configured."
-                };
-            }
-
             var accredited = false;
             var hecAttestedDegree = true;
             AASStudentVerificationResponseDTO? aasResponse = null;
@@ -267,321 +260,164 @@ namespace CPRS_Computing_Professional_Registration_System.BusinessLogic.Applicat
         }
         public JsonReturnDTO SaveMatricInfo(string UserId, SaveMatricInfoDTO model)
         {
-            try
-            {
-                using (CPRS_DatabaseContext db = new CPRS_DatabaseContext())
-                {
-                    var personqualification = db.Qualification
-                        .Where(m => m.Person.LoginId == UserId)
-                        .OrderByDescending(m => m.Id)
-                        .FirstOrDefault();
-                    var qualification = new Qualification();
-                    if (personqualification == null)
-                    {
-                        return new JsonReturnDTO { icon = JsonIconEnum.error.ToString(), message = "Unable to save the information", title = "Error" };
-                    }
-                    else
-                    {
-                        qualification = personqualification;
-                    }
-                    var matric = db.UndergraduateQualification
-                        .Where(m => m.QualificationId == qualification.Id
-                            && m.ProgramCat.ProgramLevel.StudyYears == 10)
-                        .OrderByDescending(m => m.Id)
-                        .FirstOrDefault();
-                    if (matric == null)
-                    {
-                        UndergraduateQualification undergraduateQualification = new UndergraduateQualification();
-                        undergraduateQualification.QualificationId = qualification.Id;
-                        undergraduateQualification.BoardId = model.BoardNameID;
-                        undergraduateQualification.ProgramCatId = model.CertificateID;
-                        //undergraduateQualification.InTakeBatchYear = model.BatchYearID;
-                        undergraduateQualification.PassingYear = model.PassingYearID;
-                        if (model.ObtainedMarks != 0 && model.Totalmarks != 0)
-                        {
-                            undergraduateQualification.ObtainedMarks = model.ObtainedMarks;
-                            undergraduateQualification.TotalMarks = model.Totalmarks;
-                        }
-                        if (model.Percentage != 0)
-                        {
-                            undergraduateQualification.Percentage = model.Percentage;
-                        }
-                        undergraduateQualification.Islocked = false;
-                        undergraduateQualification.Status = (short)StatusEnum.Active;
-                        undergraduateQualification.IsDone = true;
-                        db.UndergraduateQualification.Add(undergraduateQualification);
-                    }
-                    else
-                    {
-                        if(matric.Islocked==true)
-                        {
-                            return new JsonReturnDTO { icon = JsonIconEnum.error.ToString(), message = "your Qualification is locked", title = "Error" };
-                        }
-                        matric.BoardId = model.BoardNameID;
-                        matric.ProgramCatId = model.CertificateID;
-                        //matric.InTakeBatchYear = model.BatchYearID;
-                        matric.PassingYear = model.PassingYearID;
-                        if (model.ObtainedMarks != 0 && model.Totalmarks != 0)
-                        {
-                            matric.ObtainedMarks = model.ObtainedMarks;
-                            matric.TotalMarks = model.Totalmarks;
-                        }
-                        if (model.Percentage != 0)
-                        {
-                            matric.Percentage = model.Percentage;
-                        }
-                        matric.Islocked = false;
-                        matric.Status = (short)StatusEnum.Active;
-                    }
-                    db.SaveChanges();
-                    return new JsonReturnDTO { icon = JsonIconEnum.success.ToString(), message = "Data has been saved successfully", title = "Success" };
-                }
-            }
-            catch (Exception e)
-            {
-                Trace.TraceError("Unable to save matric information: {0}", e);
-                return new JsonReturnDTO { icon = JsonIconEnum.error.ToString(), message = "Unable to save the information", title = "Error" };
-            }
-       
-        
-        
-        
+            return SaveSecondaryEducation(
+                UserId,
+                10,
+                model.BoardNameID,
+                model.CertificateID,
+                model.BatchYearID,
+                model.PassingYearID,
+                model.Totalmarks,
+                model.ObtainedMarks,
+                model.MarksheetFile,
+                model.MarksheetContentType,
+                model.CertificateFile,
+                model.CertificateContentType);
         }
+
         public JsonReturnDTO SaveInterInfor(string UserId, SaveInterInfoDTO model)
         {
-            using (CPRS_DatabaseContext db = new CPRS_DatabaseContext())
-            {
-                using (var trans = db.Database.BeginTransaction())
-                {
-                    try
-                    {
-                        var personqualification = db.Qualification
-                            .Where(m => m.Person.LoginId == UserId)
-                            .OrderByDescending(m => m.Id)
-                            .FirstOrDefault();
-                        var qualification = new Qualification();
-                        if (personqualification == null)
-                        {
-                            return new JsonReturnDTO { icon = JsonIconEnum.error.ToString(), message = "Unable to save the information", title = "Error" };
-                        }
-                        else
-                        {
-                            qualification = personqualification;
-                        }
-                        UndergraduateQualification undergraduateQualification = new UndergraduateQualification();
-                        var inter = db.UndergraduateQualification
-                            .Where(m => m.QualificationId == qualification.Id
-                                && m.ProgramCat.ProgramLevel.StudyYears == 12)
-                            .OrderByDescending(m => m.Id)
-                            .FirstOrDefault();
-                        if (inter == null)
-                        {
-
-                            undergraduateQualification.QualificationId = qualification.Id;
-                            undergraduateQualification.BoardId = model.BoardNameID;
-                            undergraduateQualification.ProgramCatId = model.CertificateID;
-                            undergraduateQualification.InTakeBatchYear = model.BatchYearID;
-                            undergraduateQualification.PassingYear = model.PassingYearID;
-                            if (model.ObtainedMarks != 0 && model.Totalmarks != 0)
-                            {
-                                undergraduateQualification.ObtainedMarks = model.ObtainedMarks;
-                                undergraduateQualification.TotalMarks = model.Totalmarks;
-                            }
-                            if (model.Percentage != 0)
-                            {
-                                undergraduateQualification.Percentage = model.Percentage;
-                            }
-                            undergraduateQualification.Islocked = false;
-                            undergraduateQualification.Status = (short)StatusEnum.Active;
-                            undergraduateQualification.IsDone = true;
-                            db.UndergraduateQualification.Add(undergraduateQualification);
-                        }
-                        else
-                        {
-                            if (inter.Islocked == true)
-                            {
-                                return new JsonReturnDTO { icon = JsonIconEnum.error.ToString(), message = "your Qualification is locked", title = "Error" };
-                            }
-                            inter.BoardId = model.BoardNameID;
-                            inter.ProgramCatId = model.CertificateID;
-                            inter.InTakeBatchYear = model.BatchYearID;
-                            inter.PassingYear = model.PassingYearID;
-                            if (model.ObtainedMarks != 0 && model.Totalmarks != 0)
-                            {
-                                inter.ObtainedMarks = model.ObtainedMarks;
-                                inter.TotalMarks = model.Totalmarks;
-                            }
-                            if (model.Percentage != 0)
-                            {
-                                inter.Percentage = model.Percentage;
-                            }
-                            inter.Islocked = false;
-                            inter.Status = (short)StatusEnum.Active;
-                            undergraduateQualification = inter;
-                        }
-                        db.SaveChanges();
-                        var InterDocument = db.UndergraduateDocument
-                            .Where(m => m.UndergraduateId == undergraduateQualification.Id
-                                && m.Status == (short)StatusEnum.Active)
-                            .OrderByDescending(m => m.EntryDate)
-                            .ThenByDescending(m => m.Id)
-                            .FirstOrDefault();
-                        if (InterDocument == null)
-                        {
-                            if(model.Marksheetfile==null || model.CertificateFile==null)
-                            {
-                                trans.Rollback();
-                                return new JsonReturnDTO { icon = JsonIconEnum.error.ToString(), message = "Please Upload both files", title = "Error" };
-                            }
-                            UndergraduateDocument document = new UndergraduateDocument
-                            {
-                                UndergraduateId = undergraduateQualification.Id,
-                                MarkSheet = model.Marksheetfile,
-                                Certificate = model.CertificateFile,
-                                EntryDate = DateTime.Now,
-                                Status = (short)StatusEnum.Active
-                            };
-                            db.UndergraduateDocument.Add(document);
-                            db.SaveChanges();
-                        }
-                        else
-                        {
-                            if (model.Marksheetfile != null)
-                            {
-                                InterDocument.MarkSheet = model.Marksheetfile;
-                                InterDocument.EntryDate = DateTime.Now;
-                                db.SaveChanges();
-                            }
-                            if (model.CertificateFile != null)
-                            {
-                                InterDocument.Certificate = model.CertificateFile;
-                                InterDocument.EntryDate = DateTime.Now;
-                                db.SaveChanges();
-                            }                            
-                        }
-                       
-                        trans.Commit();
-                        return new JsonReturnDTO { icon = JsonIconEnum.success.ToString(), message = "Data has been saved successfully", title = "Success" };
-
-                    }
-                    catch (Exception e)
-                    {
-                        trans.Rollback();
-                        Trace.TraceError("Unable to save intermediate information: {0}", e);
-                        return new JsonReturnDTO { icon = JsonIconEnum.error.ToString(), message = "Unable to save the information", title = "Error" };
-                    }
-                }
-            }
+            return SaveSecondaryEducation(
+                UserId,
+                12,
+                model.BoardNameID,
+                model.CertificateID,
+                model.BatchYearID,
+                model.PassingYearID,
+                model.Totalmarks,
+                model.ObtainedMarks,
+                model.MarksheetFile,
+                model.MarksheetContentType,
+                model.CertificateFile,
+                model.CertificateContentType);
         }
-        public JsonReturnDTO SaveGraduateInfo(string UserId, SaveGraduationInfoDTO model, SaveGraduateFilesDTO files)
+        public JsonReturnDTO SaveGraduateInfo(string userId, SaveGraduationInfoDTO model)
         {
-            using (CPRS_DatabaseContext db = new CPRS_DatabaseContext())
+            JsonReturnDTO Error(string message) => new()
             {
-                using (var trans = db.Database.BeginTransaction())
-                {
-                    try
-                    {
-                        var personqualification = db.Qualification
-                            .Where(m => m.Person.LoginId == UserId)
-                            .OrderByDescending(m => m.Id)
-                            .FirstOrDefault();
-                        var qualification = new Qualification();
-                        if (personqualification == null)
-                        {
-                            trans.Rollback();
-                            return new JsonReturnDTO { icon = JsonIconEnum.error.ToString(), message = "Unable to save the information", title = "Error"};
-                        }
-                        else
-                        {
-                            qualification = personqualification;
-                        }
-                        var gradinfo = db.GraduateQualification
-                            .Where(m => m.QualificationId == qualification.Id
-                                && m.Status != (short)StatusEnum.InActive)
-                            .OrderByDescending(m => m.Id)
-                            .FirstOrDefault();
-                        if (gradinfo == null)
-                        {
-                            trans.Rollback();
-                            return new JsonReturnDTO { icon = JsonIconEnum.error.ToString(), message = "Unable to save the information", title = "Error" };
-                        }
-                        else
-                        {
-                            if (gradinfo.IsLocked == true)
-                            {
-                                trans.Rollback();
-                                return new JsonReturnDTO { icon = JsonIconEnum.error.ToString(), message = "your Qualification is locked", title = "Error"};
-                            }
-                            else
-                            {
-                                gradinfo.TotalCgpa = model.TotalCGPA;
-                                gradinfo.ObtainedCgpa = model.ObtainedCGPA;
-                                if (model.TicketNumber != null)
-                                {
-                                    gradinfo.HecticketNumber = model.TicketNumber;
-                                }
-                                else
-                                {
-                                    gradinfo.HecticketNumber = null;
-                                }
-                                gradinfo.IsDone = true;
-                                db.SaveChanges();
-                                var gradDocument = db.GraduateDocument
-                                    .Where(m => m.GraduateId == gradinfo.Id
-                                        && m.Status == (short)StatusEnum.Active)
-                                    .OrderByDescending(m => m.EntryDate)
-                                    .ThenByDescending(m => m.Id)
-                                    .FirstOrDefault();
-                                if (gradDocument == null)
-                                {
-                                    if(files.Degree==null || files.Transcript1==null)
-                                    {
-                                        trans.Rollback();
-                                        return new JsonReturnDTO { icon = JsonIconEnum.error.ToString(), message = "Please fill all the Required Files", title = "Error" };
-                                    }
-                                    GraduateDocument graduateDocument = new GraduateDocument();
-                                    graduateDocument.GraduateId = gradinfo.Id;
-                                    graduateDocument.Transcript1 = files.Transcript1;
-                                    graduateDocument.Degree = files.Degree;
-                                    if (files.Transcript2 != null)
-                                    {
-                                        graduateDocument.Transcript2 = files.Transcript2;
-                                    }
-                                    graduateDocument.EntryDate = DateTime.Now;
-                                    graduateDocument.Status = (short)StatusEnum.Active;
-                                    db.GraduateDocument.Add(graduateDocument);
-                                }
-                                else
-                                {                                  
-                                    if (files.Transcript1 != null)
-                                    {
-                                        gradDocument.Transcript1 = files.Transcript1;
+                icon = JsonIconEnum.error.ToString(),
+                message = message,
+                title = "Error"
+            };
 
-                                    }
-                                    if (files.Degree != null)
-                                    {
-                                        gradDocument.Degree = files.Degree;
-                                    }
-                                    if (files.Transcript2 != null)
-                                    {
-                                        gradDocument.Transcript2 = files.Transcript2;
-                                    }
-                                    gradDocument.EntryDate = DateTime.Now;
-                                }
-                                db.SaveChanges();
-                                trans.Commit();
-                                return new JsonReturnDTO { icon = JsonIconEnum.success.ToString(), message = "Data has been saved successfully", title = "Success" };
-                            }
-                        }
-
-                    }
-                    catch
-                    {
-                        trans.Rollback();
-                        return new JsonReturnDTO { icon = JsonIconEnum.error.ToString(), message = "Unable to save the information", title = "Error"};
-                    }
-                }
+            if (string.IsNullOrWhiteSpace(userId))
+                return Error("Sign in before saving graduate information.");
+            if (model.TotalCGPA <= 0 || model.ObtainedCGPA < 0 || model.ObtainedCGPA > model.TotalCGPA)
+                return Error("Enter valid obtained and total CGPA values.");
+            if (model.IsAffiliated && model.DegreeAwardingInstituteID is null or <= 0)
+                return Error("Choose a degree-awarding institute for an affiliated university.");
+            if (!IsValidGraduateImage(model.Transcript1, model.Transcript1ContentType) ||
+                !IsValidGraduateImage(model.Transcript2, model.Transcript2ContentType) ||
+                !IsValidGraduateImage(model.Degree, model.DegreeContentType))
+            {
+                return Error("Files must be JPG or PNG images and 500 KB or smaller.");
             }
+
+            using var db = new CPRS_DatabaseContext();
+            using var transaction = db.Database.BeginTransaction(IsolationLevel.Serializable);
+            var qualification = db.Qualification
+                .Where(item => item.Person.LoginId == userId)
+                .OrderByDescending(item => item.Id)
+                .FirstOrDefault();
+            if (qualification is null)
+                return Error("Your Computing Graduate application could not be found.");
+
+            var graduate = db.GraduateQualification
+                .Where(item => item.QualificationId == qualification.Id &&
+                    item.ProgramCat.ProgramLevelId == 1 &&
+                    item.Status != (short)StatusEnum.InActive)
+                .OrderByDescending(item => item.Id)
+                .FirstOrDefault();
+            if (graduate is null)
+                return Error("Your saved graduate application could not be found.");
+            if (graduate.IsLocked)
+                return Error("Your graduate qualification is locked and cannot be changed.");
+
+            if (model.IsAffiliated)
+            {
+                var validDegreeAwardingInstitute = db.DegreeAwardingInstitute.Any(item =>
+                    item.Id == model.DegreeAwardingInstituteID &&
+                    item.Status == (short)StatusEnum.Active);
+                if (!validDegreeAwardingInstitute)
+                    return Error("Choose a valid active degree-awarding institute.");
+            }
+
+            var document = db.GraduateDocument
+                .Where(item => item.GraduateId == graduate.Id)
+                .OrderByDescending(item => item.EntryDate)
+                .ThenByDescending(item => item.Id)
+                .FirstOrDefault();
+            var transcript = model.Transcript1 ?? document?.Transcript1;
+            var degree = model.Degree ?? document?.Degree;
+            if (transcript is null || degree is null)
+                return Error("Upload both the transcript and degree before continuing.");
+
+            graduate.ObtainedCgpa = model.ObtainedCGPA;
+            graduate.TotalCgpa = model.TotalCGPA;
+            graduate.HecticketNumber = model.TicketNumber;
+            graduate.IsAffiliated = model.IsAffiliated;
+            graduate.DegreeAwardingId = model.IsAffiliated ? model.DegreeAwardingInstituteID : null;
+            graduate.IsDone = true;
+
+            if (document is null)
+            {
+                document = new GraduateDocument
+                {
+                    GraduateId = graduate.Id,
+                    Transcript1 = transcript,
+                    Degree = degree,
+                    Transcript2 = model.Transcript2,
+                    EntryDate = DateTime.Now,
+                    Status = (short)StatusEnum.Active
+                };
+                db.GraduateDocument.Add(document);
+            }
+            else
+            {
+                document.Transcript1 = transcript;
+                document.Degree = degree;
+                if (model.Transcript2 is not null)
+                    document.Transcript2 = model.Transcript2;
+                document.EntryDate = DateTime.Now;
+                document.Status = (short)StatusEnum.Active;
+            }
+
+            db.SaveChanges();
+            transaction.Commit();
+            return new JsonReturnDTO
+            {
+                icon = JsonIconEnum.success.ToString(),
+                message = "Graduate information has been saved successfully.",
+                title = "Success"
+            };
+        }
+
+        private static bool IsValidGraduateImage(byte[]? file, string? contentType)
+        {
+            if (file is null)
+                return true;
+            if (file.Length == 0 || file.Length > 500 * 1024)
+                return false;
+
+            var isJpeg = file.Length >= 3 && file[0] == 0xFF && file[1] == 0xD8 && file[2] == 0xFF;
+            var isPng = file.Length >= 8 && file.Take(8).SequenceEqual(
+                new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A });
+            return (isJpeg && string.Equals(contentType, "image/jpeg", StringComparison.OrdinalIgnoreCase)) ||
+                (isPng && string.Equals(contentType, "image/png", StringComparison.OrdinalIgnoreCase));
+        }
+
+        private static string? ToGraduateImageDataUrl(byte[]? file)
+        {
+            if (file is null)
+                return null;
+
+            var contentType = file.Length >= 3 && file[0] == 0xFF && file[1] == 0xD8 && file[2] == 0xFF
+                ? "image/jpeg"
+                : file.Length >= 8 && file.Take(8).SequenceEqual(
+                    new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A })
+                    ? "image/png"
+                    : null;
+            return contentType is null ? null : $"data:{contentType};base64,{Convert.ToBase64String(file)}";
         }
 
         // Save Employment Information 
@@ -1517,6 +1353,173 @@ namespace CPRS_Computing_Professional_Registration_System.BusinessLogic.Applicat
 
 
 
+        private static JsonReturnDTO SaveSecondaryEducation(
+            string userId,
+            int studyYears,
+            int boardId,
+            int programCategoryId,
+            int batchYear,
+            int passingYear,
+            int totalMarks,
+            int obtainedMarks,
+            byte[]? marksheet,
+            string? marksheetContentType,
+            byte[]? certificate,
+            string? certificateContentType)
+        {
+            JsonReturnDTO Error(string message) => new()
+            {
+                icon = JsonIconEnum.error.ToString(),
+                message = message,
+                title = "Error"
+            };
+
+            if (string.IsNullOrWhiteSpace(userId))
+                return Error("Sign in before saving education information.");
+            if (boardId <= 0 || programCategoryId <= 0 ||
+                batchYear <= 0 || passingYear <= 0 ||
+                batchYear > DateTime.Now.Year || passingYear > DateTime.Now.Year ||
+                batchYear > passingYear || totalMarks <= 0 ||
+                obtainedMarks < 0 || obtainedMarks > totalMarks)
+            {
+                return Error("Enter valid education details and marks.");
+            }
+            if (!IsValidEducationImage(marksheet, marksheetContentType) ||
+                !IsValidEducationImage(certificate, certificateContentType))
+            {
+                return Error("Files must be JPG or PNG images and 500 KB or smaller.");
+            }
+
+            using var db = new CPRS_DatabaseContext();
+            using var transaction = db.Database.BeginTransaction(IsolationLevel.Serializable);
+            var qualification = db.Qualification
+                .Where(item => item.Person.LoginId == userId)
+                .OrderByDescending(item => item.Id)
+                .FirstOrDefault();
+            if (qualification is null)
+                return Error("Apply for Computing Graduate membership before saving education information.");
+
+            var validBoard = db.Board.Any(board =>
+                board.Id == boardId && board.Status == (short)StatusEnum.Active);
+            var validProgram = db.ProgramCategory.Any(program =>
+                program.Id == programCategoryId &&
+                program.Status == (short)StatusEnum.Active &&
+                program.ProgramLevel.Status == (short)StatusEnum.Active &&
+                program.ProgramLevel.StudyYears == studyYears);
+            if (!validBoard || !validProgram)
+                return Error("Choose a valid Board and certification.");
+
+            var education = db.UndergraduateQualification
+                .Where(item => item.QualificationId == qualification.Id &&
+                    item.ProgramCat.ProgramLevel.StudyYears == studyYears)
+                .OrderByDescending(item => item.Id)
+                .FirstOrDefault();
+            if (education?.Islocked == true)
+                return Error("This qualification is locked and cannot be changed.");
+
+            var existingDocument = education is null
+                ? null
+                : db.UndergraduateDocument
+                    .Where(document => document.UndergraduateId == education.Id)
+                    .OrderByDescending(document => document.EntryDate)
+                    .ThenByDescending(document => document.Id)
+                    .FirstOrDefault();
+            var savedMarksheet = marksheet ?? existingDocument?.MarkSheet;
+            var savedCertificate = certificate ?? existingDocument?.Certificate;
+            if (savedMarksheet is null || savedCertificate is null)
+                return Error("Upload both the marksheet and certificate.");
+
+            var percentage = Math.Round((double)obtainedMarks / totalMarks * 100, 2);
+            if (education is null)
+            {
+                education = new UndergraduateQualification
+                {
+                    QualificationId = qualification.Id,
+                    BoardId = boardId,
+                    ProgramCatId = programCategoryId,
+                    InTakeBatchYear = batchYear,
+                    PassingYear = passingYear,
+                    ObtainedMarks = obtainedMarks,
+                    TotalMarks = totalMarks,
+                    Percentage = percentage,
+                    Islocked = false,
+                    Status = (short)StatusEnum.Active,
+                    IsDone = true
+                };
+                db.UndergraduateQualification.Add(education);
+            }
+            else
+            {
+                education.BoardId = boardId;
+                education.ProgramCatId = programCategoryId;
+                education.InTakeBatchYear = batchYear;
+                education.PassingYear = passingYear;
+                education.ObtainedMarks = obtainedMarks;
+                education.TotalMarks = totalMarks;
+                education.Percentage = percentage;
+                education.Status = (short)StatusEnum.Active;
+                education.IsDone = true;
+            }
+
+            db.SaveChanges();
+            if (existingDocument is null)
+            {
+                db.UndergraduateDocument.Add(new UndergraduateDocument
+                {
+                    UndergraduateId = education.Id,
+                    MarkSheet = savedMarksheet,
+                    Certificate = savedCertificate,
+                    EntryDate = DateTime.Now,
+                    Status = (short)StatusEnum.Active
+                });
+            }
+            else
+            {
+                existingDocument.MarkSheet = savedMarksheet;
+                existingDocument.Certificate = savedCertificate;
+                existingDocument.EntryDate = DateTime.Now;
+                existingDocument.Status = (short)StatusEnum.Active;
+            }
+            db.SaveChanges();
+            transaction.Commit();
+            return new JsonReturnDTO
+            {
+                icon = JsonIconEnum.success.ToString(),
+                message = "Data has been saved successfully.",
+                title = "Success"
+            };
+        }
+
+        private static bool IsValidEducationImage(byte[]? file, string? contentType)
+        {
+            if (file is null)
+                return true;
+            if (file.Length == 0 || file.Length > 500 * 1024)
+                return false;
+
+            var isJpeg = file.Length >= 3 && file[0] == 0xFF && file[1] == 0xD8 && file[2] == 0xFF;
+            var isPng = file.Length >= 8 &&
+                file.Take(8).SequenceEqual(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A });
+            return (isJpeg && string.Equals(contentType, "image/jpeg", StringComparison.OrdinalIgnoreCase)) ||
+                (isPng && string.Equals(contentType, "image/png", StringComparison.OrdinalIgnoreCase));
+        }
+
+        private static string? ToEducationImageDataUrl(byte[]? file)
+        {
+            if (file is null)
+                return null;
+
+            var contentType = file.Length >= 3 && file[0] == 0xFF && file[1] == 0xD8 && file[2] == 0xFF
+                ? "image/jpeg"
+                : file.Length >= 8 && file.Take(8).SequenceEqual(
+                    new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A })
+                    ? "image/png"
+                    : null;
+            return contentType is null
+                ? null
+                : $"data:{contentType};base64,{Convert.ToBase64String(file)}";
+        }
+
         public MatricInformationDTO GetMatricInfo(string userId)
         {
             MatricInformationDTO model = new MatricInformationDTO();
@@ -1534,12 +1537,10 @@ namespace CPRS_Computing_Professional_Registration_System.BusinessLogic.Applicat
                         .FirstOrDefault();
                     if (qualification != null)
                     {
-                        if (qualification.BoardId != null)
-                            model.BoardNameID = qualification.BoardId;
-                        if (qualification.ProgramCatId != null)
-                            model.CertificateID = qualification.ProgramCatId;
-                        //if (qualification.InTakeBatchYear != null)
-                        //    model.BatchYearID = qualification.InTakeBatchYear;
+                        model.BoardNameID = qualification.BoardId;
+                        model.CertificateID = qualification.ProgramCatId;
+                        if (qualification.InTakeBatchYear != null)
+                            model.BatchYearID = (int)qualification.InTakeBatchYear;
                         if (qualification.PassingYear != null)
                             model.PassingYearID = (int)qualification.PassingYear;
                         if (qualification.Percentage != null)
@@ -1548,7 +1549,22 @@ namespace CPRS_Computing_Professional_Registration_System.BusinessLogic.Applicat
                             model.Totalmarks = (int)qualification.TotalMarks;
                         if (qualification.ObtainedMarks != null)
                             model.ObtainedMarks = (int)qualification.ObtainedMarks;
+                        model.IsDone = qualification.IsDone ?? false;
 
+                    }
+
+                    var document = db.UndergraduateDocument
+                        .AsNoTracking()
+                        .Where(item => item.Undergraduate.Qualification.Person.LoginId == userId &&
+                            item.Undergraduate.ProgramCat.ProgramLevel.StudyYears == 10 &&
+                            item.Status == (short)StatusEnum.Active)
+                        .OrderByDescending(item => item.EntryDate)
+                        .ThenByDescending(item => item.Id)
+                        .FirstOrDefault();
+                    if (document is not null)
+                    {
+                        model.MarksheetFile = ToEducationImageDataUrl(document.MarkSheet);
+                        model.CertificateFile = ToEducationImageDataUrl(document.Certificate);
                     }
 
                     return model;
@@ -1578,10 +1594,8 @@ namespace CPRS_Computing_Professional_Registration_System.BusinessLogic.Applicat
                         .FirstOrDefault();
                     if (qualification != null)
                     {
-                        if (qualification.BoardId != null)
-                            model.BoardNameID = qualification.BoardId;
-                        if (qualification.ProgramCatId != null)
-                            model.CertificateID = qualification.ProgramCatId;
+                        model.BoardNameID = qualification.BoardId;
+                        model.CertificateID = qualification.ProgramCatId;
                         if (qualification.InTakeBatchYear != null)
                             model.BatchYearID = (int)qualification.InTakeBatchYear;
                         if (qualification.PassingYear != null)
@@ -1592,8 +1606,7 @@ namespace CPRS_Computing_Professional_Registration_System.BusinessLogic.Applicat
                             model.Totalmarks = (int)qualification.TotalMarks;
                         if (qualification.ObtainedMarks != null)
                             model.ObtainedMarks = (int)qualification.ObtainedMarks;
-                        if (qualification.IsDone != null)
-                            model.IsDone = (bool)qualification.IsDone;
+                        model.IsDone = qualification.IsDone ?? false;
 
                     }
 
@@ -1607,11 +1620,8 @@ namespace CPRS_Computing_Professional_Registration_System.BusinessLogic.Applicat
                         .FirstOrDefault();
                     if (qualificationDoc != null)
                     {
-                        if (qualificationDoc.MarkSheet != null)
-                            model.MarksheetFile =String.Format("data:image;base64,{0}", Convert.ToBase64String(qualificationDoc.MarkSheet)); 
-                        if (qualificationDoc.Certificate != null)
-                            model.CertificateFile = String.Format("data:image;base64,{0}", Convert.ToBase64String(qualificationDoc.Certificate));
-                        
+                        model.MarksheetFile = ToEducationImageDataUrl(qualificationDoc.MarkSheet);
+                        model.CertificateFile = ToEducationImageDataUrl(qualificationDoc.Certificate);
                     }
 
                     return model;
@@ -1639,16 +1649,21 @@ namespace CPRS_Computing_Professional_Registration_System.BusinessLogic.Applicat
                         .Include(m => m.ProgramCat)
                         .Include(m => m.DegreeAwarding)
                         .Where(m => m.Qualification.Person.LoginId == userId
-                            && m.ProgramCat.ProgramLevel.StudyYears == 16)
+                            && m.ProgramCat.ProgramLevelId == 1
+                            && m.Status != (short)StatusEnum.InActive)
                         .OrderByDescending(m => m.Id)
                         .FirstOrDefault();
                     if (qualification != null)
                     {
-                        if (qualification.InstituteId != null)
-                        {
-                            model.Institute = qualification.Institute?.Name;
-
-                        }
+                        model.InstituteID = qualification.InstituteId;
+                        model.ProgramCategoryID = qualification.ProgramCatId;
+                        model.IntakeBatchYearID = qualification.IntakeBatchYear;
+                        model.IntakeBatchSessionID = qualification.IntakeBatchSession;
+                        model.CompletionYear = qualification.CompletionYear;
+                        model.DegreeAwardingInstituteID = qualification.DegreeAwardingId;
+                        model.IsAffiliated = qualification.IsAffiliated ?? false;
+                        model.IsLocked = qualification.IsLocked;
+                        model.Institute = qualification.Institute?.Name;
 
                         //Comment
                         //if(qualification.HecAttestedDegree != true)
@@ -1705,12 +1720,9 @@ namespace CPRS_Computing_Professional_Registration_System.BusinessLogic.Applicat
                             .FirstOrDefault();
                     if (qualificationDoc != null)
                     {
-                        if (qualificationDoc.Transcript1 != null)
-                            model.Transcript1 = String.Format("data:image/jpg;base64,{0}", Convert.ToBase64String(qualificationDoc.Transcript1));
-                        if (qualificationDoc.Transcript2 != null)
-                            model.Transcript2 = String.Format("data:image/jpg;base64,{0}", Convert.ToBase64String(qualificationDoc.Transcript2));
-                        if (qualificationDoc.Degree != null)
-                            model.Degree = String.Format("data:image/jpg;base64,{0}", Convert.ToBase64String(qualificationDoc.Degree));
+                        model.Transcript1 = ToGraduateImageDataUrl(qualificationDoc.Transcript1);
+                        model.Transcript2 = ToGraduateImageDataUrl(qualificationDoc.Transcript2);
+                        model.Degree = ToGraduateImageDataUrl(qualificationDoc.Degree);
                     }
 
                     return model;

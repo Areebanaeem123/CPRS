@@ -8,6 +8,7 @@ using System.Linq;
 using DTO.JsonModel;
 using DTO.Basic_Information;
 using DTO.DocumentUpload;
+using DTO.Membership;
 using DTO.UserStatistics;
 using System.IO;
 using System.Diagnostics;
@@ -129,14 +130,17 @@ namespace CPRS_Business_Logic.Basic_Information
             var fatherName = PreserveExistingWhenEmpty(model.FatherName, person?.FatherName);
             var motherName = PreserveExistingWhenEmpty(model.MotherName, person?.MotherName);
             var email = PreserveExistingWhenEmpty(model.Email, person?.Email);
-            var nationality = PreserveExistingWhenEmpty(model.NationalityID, person?.Nationality);
+            var isPakistani = model.IsPakistani ?? currentApplicantType;
+            var nationality = isPakistani == true ? "Pakistani" : PreserveExistingWhenEmpty(model.NationalityID, person?.Nationality);
             var phoneNumber = PreserveExistingWhenEmpty(model.PhoneNumber, person?.PhoneNumber);
             var cnic = PreserveExistingWhenEmpty(model.CNIC, person?.Cnic);
             var passportNumber = PreserveExistingWhenEmpty(model.PassportNumber, person?.PassportNumber);
             var dob = model.DOB == DateTime.MinValue ? person?.Dob ?? DateTime.MinValue : model.DOB;
             var religionId = model.ReligionID == 0 ? person?.Religion ?? 0 : (short?)model.ReligionID;
             var genderId = model.GenderID == 0 ? person?.GenderId ?? 0 : (short?)model.GenderID;
-            var isPakistani = model.IsPakistani ?? currentApplicantType;
+
+            if (dob != DateTime.MinValue && dob.Year > DateTime.UtcNow.Year - 15)
+                return Failure(StatusCodes.Status400BadRequest, "You must be at least 15 years old.");
 
             if (string.IsNullOrWhiteSpace(applicantName)
                 || applicantName.Length > 100
@@ -517,112 +521,139 @@ namespace CPRS_Business_Logic.Basic_Information
                 ? Failure(StatusCodes.Status409Conflict, "Person information changed while saving domicile information.")
                 : Success("Your data has been saved successfully");
         }
-        public JsonReturnDTO SaveUploadDocument(string UserId, DocumentUploadDTO model)
+        public JsonReturnDTO SaveUploadDocument(string userId, DocumentUploadDTO model)
         {
+            const int maximumImageSizeBytes = 500 * 1024;
+            if (model is null)
+                return UploadFailure("Select the photo and both CNIC images.");
+            if (model.ApplicantPhoto?.Length > maximumImageSizeBytes
+                || model.CnicFront?.Length > maximumImageSizeBytes
+                || model.CnicBack?.Length > maximumImageSizeBytes)
+                return UploadFailure("File must be 500 KB or smaller.");
+            if (!IsValidImage(model.ApplicantPhoto, model.ApplicantPhotoContentType)
+                || !IsValidImage(model.CnicFront, model.CnicFrontContentType)
+                || !IsValidImage(model.CnicBack, model.CnicBackContentType))
+                return UploadFailure("Files must be JPG or PNG images.");
+
             using (CPRS_DatabaseContext db = new CPRS_DatabaseContext())
+            using (var trans = db.Database.BeginTransaction())
             {
-                using (var trans = db.Database.BeginTransaction())
+                try
                 {
-                    try
+                    var person = db.Person.SingleOrDefault(item => item.LoginId == userId);
+                    if (person is null)
+                        return UploadFailure("Unable to find the logged-in user's personal record.");
+                    if (person.Islocked == true)
+                        return UploadFailure("Your personal information is locked.");
+
+                    var today = DateTime.Today;
+                    var applicantPhoto = db.PersonPhoto
+                        .Where(item => item.PersonId == person.Id)
+                        .OrderByDescending(item => item.EntryDate)
+                        .ThenByDescending(item => item.Id)
+                        .FirstOrDefault();
+                    if (applicantPhoto is null)
                     {
-
-                        var person = db.Person.Where(m => m.LoginId == UserId).FirstOrDefault();
-                        if (person != null)
+                        if (model.ApplicantPhoto is null)
+                            return UploadFailure("Upload a profile photo.");
+                        db.PersonPhoto.Add(new PersonPhoto
                         {
-                            if (person.Islocked == true)
-                            {
-                                return new JsonReturnDTO { icon = JsonIconEnum.error.ToString(), message = "your Personnal information is locked", title = "Error" };
-                            }
-                            var applicantPhoto = db.PersonPhoto.SingleOrDefault(m => m.PersonId == person.Id);
-                            if (applicantPhoto == null)
-                            {
-                                if (model.ApplicantPhoto == null)
-                                {
-                                    trans.Rollback();
-                                    return new JsonReturnDTO { icon = JsonIconEnum.error.ToString(), message = "Please Upload all the Documents", title = "Error" };
-                                }
-                                PersonPhoto personPhoto = new PersonPhoto
-                                {
-                                    PersonId = person.Id,
-                                    Photo = model.ApplicantPhoto,
-                                    EntryDate = DateTime.Now,
-                                    Status = (short)StatusEnum.Active
-                                };
-                                db.PersonPhoto.Add(personPhoto);
-                            }
-                            else if (model.ApplicantPhoto != null)
-                            {
-                                if (model.ApplicantPhoto != null)
-                                {
-
-                                    applicantPhoto.EntryDate = DateTime.Now;
-                                    applicantPhoto.Photo = model.ApplicantPhoto;
-                                }
-                            }
-
-                            var applicantDocument = db.PersonDocument.SingleOrDefault(m => m.PersonId == person.Id);
-                            if (applicantDocument == null)
-                            {
-                                if (model.CnicFront == null || model.CnicBack == null)
-                                {
-                                    trans.Rollback();
-                                    return new JsonReturnDTO { icon = JsonIconEnum.error.ToString(), message = "Please Upload all the Documents", title = "Error" };
-                                }
-                                PersonDocument personDocument = new PersonDocument
-                                {
-                                    PersonId = person.Id,
-                                    CnicFront = model.CnicFront,
-                                    CnicBack = model.CnicBack,
-                                    EntryDate = DateTime.Now,
-                                    IsDone = true,
-                                    Status = (short)StatusEnum.Active
-                                };
-                                db.PersonDocument.Add(personDocument);
-                            }
-                            else if (model.CnicFront != null && model.CnicBack != null)
-                            {
-                                applicantDocument.CnicFront = model.CnicFront;
-                                applicantDocument.CnicBack = model.CnicBack;
-                                applicantDocument.EntryDate = DateTime.Now;
-                                //db.Entry(applicantDocument).State=EntityState.Modified; //To modify the databse state
-                            }
-
-                            db.SaveChanges();
-                            trans.Commit();
-                            return new JsonReturnDTO
-                            {
-                                title = JsonIconEnum.success.ToString(),
-                                message = "Uploaded Document has been saved",
-                                icon = JsonIconEnum.success.ToString()
-                            };
-                        }
-                        else
-                        {
-                            trans.Rollback();
-                            return new JsonReturnDTO
-                            {
-                                title = "Error",
-                                message = "Unable to Upload the Document",
-                                icon = JsonIconEnum.error.ToString()
-                            };
-                        }
-
-
+                            PersonId = person.Id,
+                            Photo = model.ApplicantPhoto,
+                            EntryDate = today,
+                            Status = (short)StatusEnum.Active
+                        });
                     }
-                    catch
+                    else if (model.ApplicantPhoto is not null)
                     {
-                        trans.Rollback();
-                        return new JsonReturnDTO
-                        {
-                            title = "Error",
-                            message = "Unable to Upload the Document",
-                            icon = JsonIconEnum.error.ToString()
-                        };
+                        applicantPhoto.Photo = model.ApplicantPhoto;
+                        applicantPhoto.EntryDate = today;
+                        applicantPhoto.Status = (short)StatusEnum.Active;
                     }
+
+                    var applicantDocument = db.PersonDocument
+                        .Where(item => item.PersonId == person.Id)
+                        .OrderByDescending(item => item.EntryDate)
+                        .ThenByDescending(item => item.Id)
+                        .FirstOrDefault();
+                    if (applicantDocument is null)
+                    {
+                        if (model.CnicFront is null || model.CnicBack is null)
+                            return UploadFailure("Upload both the front and back of your CNIC.");
+                        db.PersonDocument.Add(new PersonDocument
+                        {
+                            PersonId = person.Id,
+                            CnicFront = model.CnicFront,
+                            CnicBack = model.CnicBack,
+                            EntryDate = today,
+                            IsDone = true,
+                            Status = (short)StatusEnum.Active
+                        });
+                    }
+                    else
+                    {
+                        if (model.CnicFront is not null)
+                            applicantDocument.CnicFront = model.CnicFront;
+                        if (model.CnicBack is not null)
+                            applicantDocument.CnicBack = model.CnicBack;
+                        if (model.CnicFront is not null || model.CnicBack is not null)
+                        {
+                            applicantDocument.EntryDate = today;
+                            applicantDocument.IsDone = true;
+                            applicantDocument.Status = (short)StatusEnum.Active;
+                        }
+                        if (applicantDocument.CnicFront is null || applicantDocument.CnicBack is null)
+                            return UploadFailure("Upload both the front and back of your CNIC.");
+                    }
+
+                    db.SaveChanges();
+                    trans.Commit();
+                    return new JsonReturnDTO
+                    {
+                        title = JsonIconEnum.success.ToString(),
+                        message = "Uploaded documents have been saved.",
+                        icon = JsonIconEnum.success.ToString()
+                    };
                 }
-
+                catch
+                {
+                    trans.Rollback();
+                    return UploadFailure("Unable to save the uploaded documents.");
+                }
             }
         }
+
+        private static bool IsValidImage(byte[]? file, string? contentType)
+        {
+            if (file is null)
+                return contentType is null;
+            if (file.Length == 0)
+                return false;
+            if (contentType == "image/jpeg")
+                return file.Length >= 3 && file[0] == 0xFF && file[1] == 0xD8 && file[2] == 0xFF;
+            if (contentType == "image/png")
+                return file.Length >= 8
+                    && file[0] == 0x89 && file[1] == 0x50 && file[2] == 0x4E && file[3] == 0x47
+                    && file[4] == 0x0D && file[5] == 0x0A && file[6] == 0x1A && file[7] == 0x0A;
+            return false;
+        }
+
+        private static string ImageDataUrl(byte[] image)
+        {
+            var contentType = image.Length >= 8
+                && image[0] == 0x89 && image[1] == 0x50 && image[2] == 0x4E && image[3] == 0x47
+                && image[4] == 0x0D && image[5] == 0x0A && image[6] == 0x1A && image[7] == 0x0A
+                    ? "image/png"
+                    : "image/jpeg";
+            return $"data:{contentType};base64,{Convert.ToBase64String(image)}";
+        }
+
+        private static JsonReturnDTO UploadFailure(string message) => new()
+        {
+            title = "Error",
+            icon = JsonIconEnum.error.ToString(),
+            message = message
+        };
 
 
         public UserStatisticsDTO UserInfoStatistics(string UserId, UserStatisticsDTO model)
@@ -882,26 +913,14 @@ namespace CPRS_Business_Logic.Basic_Information
                 if (documents != null)
                 {
                     if (documents.CnicFront != null)
-                    {
-                        model.CNICFrontSide = String.Format(
-                            "data:image/jpg;base64,{0}",
-                            Convert.ToBase64String(documents.CnicFront));
-                    }
+                        model.CNICFrontSide = ImageDataUrl(documents.CnicFront);
                     if (documents.CnicBack != null)
-                    {
-                        model.CNICBackSide = String.Format(
-                            "data:image;base64,{0}",
-                            Convert.ToBase64String(documents.CnicBack));
-                    }
+                        model.CNICBackSide = ImageDataUrl(documents.CnicBack);
                     model.IsDone = documents.IsDone == true;
                 }
 
                 if (photo != null)
-                {
-                    model.ProfilePhoto = String.Format(
-                        "data:image;base64,{0}",
-                        Convert.ToBase64String(photo));
-                }
+                    model.ProfilePhoto = ImageDataUrl(photo);
 
                 return model;
             }

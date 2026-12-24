@@ -19,7 +19,7 @@ namespace CPRS_Business_Logic.Program
                     .AsNoTracking()
                     .Where(m => m.Status == (short)StatusEnum.Active
                         && m.ProgramLevel.Status == (short)StatusEnum.Active
-                        && m.ProgramLevel.StudyYears == 16)
+                        && m.ProgramLevelId == 1)
                     .Select(m => new DropDownList
                 {
                     Id = m.Id,

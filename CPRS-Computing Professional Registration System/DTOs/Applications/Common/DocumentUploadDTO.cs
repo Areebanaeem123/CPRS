@@ -6,8 +6,11 @@ namespace DTO.DocumentUpload
 {
     public class DocumentUploadDTO
     {
-        public byte[] ApplicantPhoto { set; get; }
-        public byte[] CnicFront { set; get; }
-        public byte[] CnicBack { set; get; }
+        public byte[]? ApplicantPhoto { get; set; }
+        public string? ApplicantPhotoContentType { get; set; }
+        public byte[]? CnicFront { get; set; }
+        public string? CnicFrontContentType { get; set; }
+        public byte[]? CnicBack { get; set; }
+        public string? CnicBackContentType { get; set; }
     }
 }

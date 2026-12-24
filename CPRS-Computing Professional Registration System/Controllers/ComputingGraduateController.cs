@@ -2,6 +2,7 @@ using CPRS_Computing_Professional_Registration_System.Interfaces;
 using CPRS_Computing_Professional_Registration_System.Interfaces.Applications.ComputingGraduate;
 using CPRS_Computing_Professional_Registration_System.DTOs.Applications.ComputingGraduate;
 using DTO.Basic_Information;
+using DTO.DocumentUpload;
 using DTO.Qualification;
 using Interfaces.Address;
 using Interfaces.Basic_Information;
@@ -105,6 +106,107 @@ public sealed class ComputingGraduateController(
         return StatusCode(result.StatusCode, result.Response);
     }
 
+    [HttpGet("lookups/education")]
+    public IActionResult GetEducationLookups()
+    {
+        if (string.IsNullOrWhiteSpace(currentUser.UserId))
+            return Unauthorized();
+
+        return Ok(new
+        {
+            boards = programBL.GetAllBoardList(),
+            matricProgramCategories = programBL.GetAllMatricList(),
+            intermediateProgramCategories = programBL.GetAllIntermediateList()
+        });
+    }
+
+    [HttpGet("lookups/degree-awarding-institutes")]
+    public IActionResult GetDegreeAwardingInstitutes()
+    {
+        if (string.IsNullOrWhiteSpace(currentUser.UserId))
+            return Unauthorized();
+
+        return Ok(instituteBL.GetAllDegreeAwardingInstitute());
+    }
+
+    [HttpGet("graduate-information")]
+    public IActionResult GetGraduateInformation()
+    {
+        var userId = currentUser.UserId;
+        if (string.IsNullOrWhiteSpace(userId))
+            return Unauthorized();
+
+        var result = qualificationBL.GetGraduateInfo(userId);
+        return result.InstituteID > 0
+            ? Ok(result)
+            : NotFound(new { message = "Your saved graduate application could not be found." });
+    }
+
+    [HttpPost("graduate-information")]
+    public IActionResult SaveGraduateInformation([FromBody] SaveGraduationInfoDTO? request)
+    {
+        var userId = currentUser.UserId;
+        if (string.IsNullOrWhiteSpace(userId))
+            return Unauthorized();
+        if (request is null)
+            return BadRequest(new { message = "Graduate information is required." });
+
+        var result = qualificationBL.SaveGraduateInfo(userId, request);
+        return result.icon == JsonIconEnum.error.ToString()
+            ? BadRequest(new { message = result.message })
+            : Ok(result);
+    }
+
+    [HttpGet("matric-information")]
+    public IActionResult GetMatricInformation()
+    {
+        var userId = currentUser.UserId;
+        if (string.IsNullOrWhiteSpace(userId))
+            return Unauthorized();
+
+        return Ok(qualificationBL.GetMatricInfo(userId));
+    }
+
+    [HttpPost("matric-information")]
+    public IActionResult SaveMatricInformation([FromBody] SaveMatricInfoDTO? request)
+    {
+        var userId = currentUser.UserId;
+        if (string.IsNullOrWhiteSpace(userId))
+            return Unauthorized();
+        if (request is null)
+            return BadRequest(new { message = "Matric information is required." });
+
+        var result = qualificationBL.SaveMatricInfo(userId, request);
+        return result.icon == JsonIconEnum.error.ToString()
+            ? BadRequest(new { message = result.message })
+            : Ok(result);
+    }
+
+    [HttpGet("intermediate-information")]
+    public IActionResult GetIntermediateInformation()
+    {
+        var userId = currentUser.UserId;
+        if (string.IsNullOrWhiteSpace(userId))
+            return Unauthorized();
+
+        return Ok(qualificationBL.GetInterInfo(userId));
+    }
+
+    [HttpPost("intermediate-information")]
+    public IActionResult SaveIntermediateInformation([FromBody] SaveInterInfoDTO? request)
+    {
+        var userId = currentUser.UserId;
+        if (string.IsNullOrWhiteSpace(userId))
+            return Unauthorized();
+        if (request is null)
+            return BadRequest(new { message = "Intermediate information is required." });
+
+        var result = qualificationBL.SaveInterInfor(userId, request);
+        return result.icon == JsonIconEnum.error.ToString()
+            ? BadRequest(new { message = result.message })
+            : Ok(result);
+    }
+
     [HttpGet("mailing-information")]
     public async Task<IActionResult> GetMailingInformation(CancellationToken cancellationToken)
     {
@@ -160,6 +262,31 @@ public sealed class ComputingGraduateController(
 
         var result = await basicInfoBL.SaveMailingInfoAsync(userId, request, cancellationToken);
         return StatusCode(result.StatusCode, result.Response);
+    }
+
+    [HttpGet("identity-documents")]
+    public IActionResult GetIdentityDocuments()
+    {
+        var userId = currentUser.UserId;
+        if (string.IsNullOrWhiteSpace(userId))
+            return Unauthorized();
+
+        return Ok(basicInfoBL.GetUploadDocument(userId));
+    }
+
+    [HttpPost("identity-documents")]
+    public IActionResult SaveIdentityDocuments([FromBody] DocumentUploadDTO? request)
+    {
+        var userId = currentUser.UserId;
+        if (string.IsNullOrWhiteSpace(userId))
+            return Unauthorized();
+        if (request is null)
+            return BadRequest(new { message = "Select the photo and both CNIC images." });
+
+        var result = basicInfoBL.SaveUploadDocument(userId, request);
+        return result.icon == JsonIconEnum.error.ToString()
+            ? BadRequest(new { message = result.message })
+            : Ok(result);
     }
 
     [HttpGet("domicile-address")]

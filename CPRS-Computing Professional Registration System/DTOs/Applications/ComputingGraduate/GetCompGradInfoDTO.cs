@@ -79,6 +79,8 @@ namespace DTO.Membership
         public float Percentage { get; set; }
         public int Totalmarks { get; set; }
         public int ObtainedMarks { get; set; }
+        public string? MarksheetFile { get; set; }
+        public string? CertificateFile { get; set; }
         public bool IsDone { get; set; }
 
     }
@@ -92,29 +94,37 @@ namespace DTO.Membership
         public float Percentage { get; set; }
         public int Totalmarks { get; set; }
         public int ObtainedMarks { get; set; }
-        public string MarksheetFile { set; get; }
-        public string CertificateFile { set; get; }
+        public string? MarksheetFile { set; get; }
+        public string? CertificateFile { set; get; }
         public bool IsDone { get; set; }
 
     }
 
     public class GraduationInformationDTO
     {
-        public string Institute { get; set; }
-        public string ProgramCat { get; set; }
-        public string InstituteType { get; set; }
-        public string DegreeAwardingInstituteName { get; set; }
-        public string IntakeBatchYear { get; set; }
-        public string IntakeBatchSession { get; set; }
-        public string PassingYear { get; set; }
+        public int InstituteID { get; set; }
+        public int ProgramCategoryID { get; set; }
+        public int IntakeBatchYearID { get; set; }
+        public int IntakeBatchSessionID { get; set; }
+        public int CompletionYear { get; set; }
+        public int? DegreeAwardingInstituteID { get; set; }
+        public bool IsAffiliated { get; set; }
+        public bool IsLocked { get; set; }
+        public string? Institute { get; set; }
+        public string? ProgramCat { get; set; }
+        public string? InstituteType { get; set; }
+        public string? DegreeAwardingInstituteName { get; set; }
+        public string? IntakeBatchYear { get; set; }
+        public string? IntakeBatchSession { get; set; }
+        public string? PassingYear { get; set; }
         public float ObtainedCGPA { get; set; }
         public float TotalCGPA { get; set; }
         public bool IsAttested { get; set; }
         public bool IsTicketNumberRequired { get; set; }
-        public string TicketNumber { get; set; }
-        public string Transcript1 { get; set; }
-        public string Transcript2 { get; set; }
-        public string Degree { get; set; }
+        public string? TicketNumber { get; set; }
+        public string? Transcript1 { get; set; }
+        public string? Transcript2 { get; set; }
+        public string? Degree { get; set; }
         public bool IsDone { get; set; }
     }
 

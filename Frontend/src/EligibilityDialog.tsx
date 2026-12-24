@@ -71,14 +71,18 @@ export function EligibilityDialog({ membership, onAgree, onClose }: { membership
   const [completionYear, setCompletionYear] = useState('')
   const currentYear = new Date().getFullYear()
   const completionYearNumber = Number(completionYear)
-  const completionYearError = completionYear && batchYear
-    ? completionYearNumber < Number(batchYear)
-      ? 'Completion year cannot be earlier than the batch year.'
-      : completionYearNumber > currentYear
-        ? `Completion year cannot be later than ${currentYear}.`
-        : ''
+  const minimumCompletionDuration = sessionId === String(0) ? 3 : 4
+  const minimumCompletionYear = Number(batchYear) + minimumCompletionDuration
+  const completionYearError = completionYear && batchYear && sessionId !== ''
+    ? !Number.isInteger(completionYearNumber)
+      ? 'Enter a whole completion year.'
+      : completionYearNumber < minimumCompletionYear
+        ? `Completion year must be at least ${minimumCompletionDuration} years after the batch year (${minimumCompletionYear} or later).`
+        : completionYearNumber > currentYear
+          ? `Completion year cannot be later than ${currentYear}.`
+          : ''
     : ''
-  const detailsComplete = Number(instituteId) > 0 && Number(programCategoryId) > 0 && Number(batchYear) >= 1975 && sessionId !== '' && completionYear !== '' && completionYearNumber >= Number(batchYear) && completionYearNumber <= currentYear
+  const detailsComplete = Number(instituteId) > 0 && Number(programCategoryId) > 0 && Number(batchYear) >= 1975 && sessionId !== '' && completionYear !== '' && Number.isInteger(completionYearNumber) && completionYearNumber >= minimumCompletionYear && completionYearNumber <= currentYear
   const canAgree = membership !== 'Computing Graduate' || (nceacAccredited && detailsComplete && lookups !== null && !lookupError)
 
   useEffect(() => {
@@ -216,8 +220,9 @@ export function EligibilityDialog({ membership, onAgree, onClose }: { membership
                       <span>Completion year</span>
                       <input
                         type="number"
-                        min={batchYear || 1975}
+                        min={batchYear ? minimumCompletionYear : 1979}
                         max={currentYear}
+                        step={1}
                         required
                         value={completionYear}
                         aria-invalid={Boolean(completionYearError)}

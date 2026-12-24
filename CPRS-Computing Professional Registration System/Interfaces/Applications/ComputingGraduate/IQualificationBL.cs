@@ -13,9 +13,12 @@ namespace CPRS_Computing_Professional_Registration_System.Interfaces.Application
     {
         Task<bool> HasExistingCgApplicationAsync(string userId, CancellationToken cancellationToken);
         Task<StringReturnDTO> ApplyForCG(string UserId, AddGraduationInfoDTO model, CancellationToken cancellationToken);
+        MatricInformationDTO GetMatricInfo(string userId);
+        InterInformationDTO GetInterInfo(string userId);
         JsonReturnDTO SaveMatricInfo(string UserId, SaveMatricInfoDTO model);
         JsonReturnDTO SaveInterInfor(string UserId, SaveInterInfoDTO model);
-        JsonReturnDTO SaveGraduateInfo(string UserId, SaveGraduationInfoDTO model, SaveGraduateFilesDTO files);
+        GraduationInformationDTO GetGraduateInfo(string userId);
+        JsonReturnDTO SaveGraduateInfo(string userId, SaveGraduationInfoDTO model);
 
         JsonReturnDTO SaveEmploymentInfo(string UserId, EmploymentDTO model);
         JsonReturnDTO SaveNewEmployment(string UserId, AddNewEmpDTO model);

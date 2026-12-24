@@ -13,5 +13,9 @@ namespace DTO.Qualification
         public float Percentage { get; set; }
         public int Totalmarks { get; set; }
         public int ObtainedMarks { get; set; }
+        public byte[]? MarksheetFile { get; set; }
+        public string? MarksheetContentType { get; set; }
+        public byte[]? CertificateFile { get; set; }
+        public string? CertificateContentType { get; set; }
     }
 }

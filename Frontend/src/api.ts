@@ -68,6 +68,87 @@ export type CgAasLookups = {
     sessions: AddressLookupOption[]
 }
 
+export type CgEducationLookups = {
+    boards: AddressLookupOption[]
+    matricProgramCategories: AddressLookupOption[]
+    intermediateProgramCategories: AddressLookupOption[]
+}
+
+export type MatricInformationReadModel = {
+    boardNameID: number
+    certificateID: number
+    batchYearID: number
+    passingYearID: number
+    percentage: number
+    totalmarks: number
+    obtainedMarks: number
+    marksheetFile: string | null
+    certificateFile: string | null
+    isDone: boolean
+}
+
+export type IntermediateInformationReadModel = MatricInformationReadModel
+
+export type MatricInformationPayload = {
+    BoardNameID: number
+    CertificateID: number
+    BatchYearID: number
+    PassingYearID: number
+    Percentage: number
+    Totalmarks: number
+    ObtainedMarks: number
+    MarksheetFile: string | null
+    MarksheetContentType: string | null
+    CertificateFile: string | null
+    CertificateContentType: string | null
+}
+
+export type IntermediateInformationPayload = MatricInformationPayload
+
+export type CgGraduateInformationReadModel = {
+    instituteID: number
+    programCategoryID: number
+    intakeBatchYearID: number
+    intakeBatchSessionID: number
+    completionYear: number
+    degreeAwardingInstituteID: number | null
+    isAffiliated: boolean
+    isLocked: boolean
+    institute: string | null
+    programCat: string | null
+    degreeAwardingInstituteName: string | null
+    intakeBatchYear: string | null
+    intakeBatchSession: string | null
+    passingYear: string | null
+    obtainedCGPA: number
+    totalCGPA: number
+    isAttested: boolean
+    ticketNumber: string | null
+    transcript1: string | null
+    transcript2: string | null
+    degree: string | null
+}
+
+export type CgGraduateInformationPayload = {
+    InstituteID: number
+    ProgramCatID: number
+    IntakeBatchYearID: number
+    IntakeBatchSessionID: number
+    PassingYearID: number
+    ObtainedCGPA: number
+    TotalCGPA: number
+    IsAttested: boolean
+    TicketNumber: string | null
+    IsAffiliated: boolean
+    DegreeAwardingInstituteID: number | null
+    Transcript1: string | null
+    Transcript1ContentType: string | null
+    Transcript2: string | null
+    Transcript2ContentType: string | null
+    Degree: string | null
+    DegreeContentType: string | null
+}
+
 export type ApplyForCGPayload = {
     InstituteID: number
     ProgramCategoryID: number
@@ -182,6 +263,30 @@ export const getCgApplicationExists = () =>
 export const applyForCG = (payload: ApplyForCGPayload) =>
     request<{ isError: boolean; message: string }>('/api/computing-graduate/apply', payload)
 
+export const getCgEducationLookups = () =>
+    request<CgEducationLookups>('/api/computing-graduate/lookups/education')
+
+export const getMatricInformation = () =>
+    request<MatricInformationReadModel>('/api/computing-graduate/matric-information')
+
+export const saveMatricInformation = (payload: MatricInformationPayload) =>
+    request<{ icon: string; message: string; title: string }>('/api/computing-graduate/matric-information', payload)
+
+export const getIntermediateInformation = () =>
+    request<IntermediateInformationReadModel>('/api/computing-graduate/intermediate-information')
+
+export const saveIntermediateInformation = (payload: IntermediateInformationPayload) =>
+    request<{ icon: string; message: string; title: string }>('/api/computing-graduate/intermediate-information', payload)
+
+export const getCgGraduateInformation = () =>
+    request<CgGraduateInformationReadModel>('/api/computing-graduate/graduate-information')
+
+export const saveCgGraduateInformation = (payload: CgGraduateInformationPayload) =>
+    request<{ icon: string; message: string; title: string }>('/api/computing-graduate/graduate-information', payload)
+
+export const getDegreeAwardingInstitutes = () =>
+    request<AddressLookupOption[]>('/api/computing-graduate/lookups/degree-awarding-institutes')
+
 export const getMailingDistricts = (provinceId: number) =>
     request<AddressLookupOption[]>(`/api/computing-graduate/lookups/provinces/${provinceId}/districts`)
 
@@ -209,11 +314,33 @@ export type DomicileInfoPayload = {
     IsPakistani: boolean
 }
 
+export type IdentityDocumentsReadModel = {
+    profilePhoto: string | null
+    cnicFrontSide: string | null
+    cnicBackSide: string | null
+    isDone: boolean
+}
+
+export type IdentityDocumentsPayload = {
+    applicantPhoto: string | null
+    applicantPhotoContentType: string | null
+    cnicFront: string | null
+    cnicFrontContentType: string | null
+    cnicBack: string | null
+    cnicBackContentType: string | null
+}
+
 export const getDomicileInformation = () =>
     request<DomicileInfoReadModel>('/api/computing-graduate/domicile-address')
 
 export const saveDomicileInformation = (payload: DomicileInfoPayload) =>
     request<{ icon: string; message: string; title: string }>('/api/computing-graduate/domicile-address', payload)
+
+export const getIdentityDocuments = () =>
+    request<IdentityDocumentsReadModel>('/api/computing-graduate/identity-documents')
+
+export const saveIdentityDocuments = (payload: IdentityDocumentsPayload) =>
+    request<{ icon: string; message: string; title: string }>('/api/computing-graduate/identity-documents', payload)
 
 export const saveBasicInformation = (payload: BasicInfoPayload) =>
     request<{ icon: string; message: string; title: string }>('/api/computing-graduate/basic-information', payload)

@@ -1,6 +1,7 @@
 using DTO.Basic_Information;
 using DTO.DocumentUpload;
 using DTO.JsonModel;
+using DTO.Membership;
 using DTO.UserStatistics;
 using System;
 using System.Collections.Generic;
@@ -18,7 +19,8 @@ namespace Interfaces.Basic_Information
         Task<(int StatusCode, JsonReturnDTO Response)> SaveMailingInfoAsync(string userId, MailingInfoDTO model, CancellationToken cancellationToken);
         Task<DomicileInfoReadDTO> GetDomicileAddressAsync(string userId, CancellationToken cancellationToken);
         Task<(int StatusCode, JsonReturnDTO Response)> SaveDomicileInfoAsync(string userId, DomicileInfoDTO model, CancellationToken cancellationToken);
-        JsonReturnDTO SaveUploadDocument(string UserId, DocumentUploadDTO model);
+        DocUploadDTO GetUploadDocument(string userId);
+        JsonReturnDTO SaveUploadDocument(string userId, DocumentUploadDTO model);
 
         UserStatisticsDTO UserInfoStatistics(string UserId, UserStatisticsDTO model);
     }
