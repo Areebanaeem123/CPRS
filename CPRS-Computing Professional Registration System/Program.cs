@@ -38,7 +38,13 @@ builder.Services.AddSession(options =>
 });
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddDbContextFactory<CPRS_DatabaseContext>();
-builder.Services.AddHttpClient<AASClient>();
+builder.Services.AddHttpClient<AASClient>(client =>
+{
+    var timeoutSeconds = builder.Configuration.GetValue("AAS:TimeoutSeconds", 15);
+    if (timeoutSeconds <= 0)
+        throw new InvalidOperationException("AAS:TimeoutSeconds must be greater than zero.");
+    client.Timeout = TimeSpan.FromSeconds(timeoutSeconds);
+});
 builder.Services.AddScoped<ApplicationDbContext>();
 builder.Services.AddScoped<IAccountRepository, AccountRepository>();
 builder.Services.AddScoped<Account>();
@@ -48,7 +54,8 @@ builder.Services.AddScoped<IAddressBL, AddressBL>();
 builder.Services.AddScoped<IBasicInfoBL, BasicInfoBL>();
 builder.Services.AddScoped<IInstituteBL, InstituteBL>();
 builder.Services.AddScoped<IProgramBL, ProgramBL>();
-builder.Services.AddScoped<IQualificationBL, QualificationBL>();
+builder.Services.AddScoped<QualificationBL>();
+builder.Services.AddScoped<IQualificationBL>(serviceProvider => serviceProvider.GetRequiredService<QualificationBL>());
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddTransient<IEmailSender, EmailSender>(i =>
     new EmailSender(

@@ -1,13 +1,19 @@
 import { useEffect, useRef, useState } from 'react'
 import { CheckCircle2, GraduationCap, X } from 'lucide-react'
+import { getCgAasLookups, type CgAasLookups } from './api'
 
 type EligibilityMembership = 'Computing Graduate' | 'Computing Professional' | 'Computing Associate'
 type NceacUniversityDetails = {
   nceacAccredited: boolean
+  instituteId: number
+  programCategoryId: number
   universityName: string
   programName: string
+  batchYear: number
   batch: string
+  sessionId: number
   session: string
+  completionYear: number
 }
 
 const eligibilityDetails: Record<EligibilityMembership, { criteria: string[]; fees: { label: string; amount: string }[] }> = {
@@ -50,16 +56,79 @@ const eligibilityDetails: Record<EligibilityMembership, { criteria: string[]; fe
   },
 }
 
-export function EligibilityDialog({ membership, onAgree, onClose }: { membership: EligibilityMembership; onAgree: (details: NceacUniversityDetails | null) => void; onClose: () => void }) {
+export function EligibilityDialog({ membership, onAgree, onClose }: { membership: EligibilityMembership; onAgree: (details: NceacUniversityDetails | null) => Promise<void> | void; onClose: () => void }) {
   const agreeRef = useRef<HTMLButtonElement>(null)
   const { criteria, fees } = eligibilityDetails[membership]
   const [nceacAccredited, setNceacAccredited] = useState(false)
-  const [universityName, setUniversityName] = useState('')
-  const [programName, setProgramName] = useState('')
-  const [batch, setBatch] = useState('')
-  const [session, setSession] = useState('')
-  const detailsComplete = universityName.trim() !== '' && programName.trim() !== '' && Number.isFinite(Number(batch)) && Number(batch) >= 1900 && session !== ''
-  const canAgree = membership !== 'Computing Graduate' || (nceacAccredited && detailsComplete)
+  const [lookups, setLookups] = useState<CgAasLookups | null>(null)
+  const [lookupError, setLookupError] = useState('')
+  const [submitError, setSubmitError] = useState('')
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const [instituteId, setInstituteId] = useState('')
+  const [programCategoryId, setProgramCategoryId] = useState('')
+  const [batchYear, setBatchYear] = useState('')
+  const [sessionId, setSessionId] = useState('')
+  const [completionYear, setCompletionYear] = useState('')
+  const currentYear = new Date().getFullYear()
+  const completionYearNumber = Number(completionYear)
+  const completionYearError = completionYear && batchYear
+    ? completionYearNumber < Number(batchYear)
+      ? 'Completion year cannot be earlier than the batch year.'
+      : completionYearNumber > currentYear
+        ? `Completion year cannot be later than ${currentYear}.`
+        : ''
+    : ''
+  const detailsComplete = Number(instituteId) > 0 && Number(programCategoryId) > 0 && Number(batchYear) >= 1975 && sessionId !== '' && completionYear !== '' && completionYearNumber >= Number(batchYear) && completionYearNumber <= currentYear
+  const canAgree = membership !== 'Computing Graduate' || (nceacAccredited && detailsComplete && lookups !== null && !lookupError)
+
+  useEffect(() => {
+    if (membership !== 'Computing Graduate') return
+
+    let isCurrent = true
+    getCgAasLookups()
+      .then((result) => {
+        if (isCurrent) setLookups(result)
+      })
+      .catch((error: unknown) => {
+        if (isCurrent) setLookupError(error instanceof Error ? error.message : 'Could not load eligibility choices.')
+      })
+    return () => { isCurrent = false }
+  }, [membership])
+
+  const handleAgree = async () => {
+    setSubmitError('')
+    setIsSubmitting(true)
+    try {
+      if (membership === 'Computing Graduate') {
+        const selectedInstitute = lookups?.institutes.find((option) => option.id === Number(instituteId))
+        const selectedProgram = lookups?.programCategories.find((option) => option.id === Number(programCategoryId))
+        const selectedBatch = lookups?.batchYears.find((option) => option.id === Number(batchYear))
+        const selectedSession = lookups?.sessions.find((option) => option.id === Number(sessionId))
+        if (!selectedInstitute || !selectedProgram || !selectedBatch || !selectedSession) {
+          setSubmitError('Choose valid university, program, batch, and session values.')
+          return
+        }
+        await onAgree({
+          nceacAccredited,
+          instituteId: selectedInstitute.id,
+          programCategoryId: selectedProgram.id,
+          universityName: selectedInstitute.name,
+          programName: selectedProgram.name,
+          batchYear: selectedBatch.id,
+          batch: selectedBatch.name,
+          sessionId: selectedSession.id,
+          session: selectedSession.name,
+          completionYear: Number(completionYear),
+        })
+      } else {
+        await onAgree(null)
+      }
+    } catch (error) {
+      setSubmitError(error instanceof Error ? error.message : 'The application could not be started.')
+    } finally {
+      setIsSubmitting(false)
+    }
+  }
 
   useEffect(() => {
     agreeRef.current?.focus()
@@ -100,11 +169,13 @@ export function EligibilityDialog({ membership, onAgree, onClose }: { membership
                 <input type="checkbox" checked={nceacAccredited} required aria-required="true" onChange={(event) => {
                   const checked = event.target.checked
                   setNceacAccredited(checked)
+                  setSubmitError('')
                   if (!checked) {
-                    setUniversityName('')
-                    setProgramName('')
-                    setBatch('')
-                    setSession('')
+                    setInstituteId('')
+                    setProgramCategoryId('')
+                    setBatchYear('')
+                    setSessionId('')
+                    setCompletionYear('')
                   }
                 }} />
                 <span>Is your university accredited by NCEAC? <span className="required-star" aria-label="required">*</span></span>
@@ -114,26 +185,51 @@ export function EligibilityDialog({ membership, onAgree, onClose }: { membership
                   <h3 className="eligibility-subheading">Verify your identity</h3>
                   <div className="wizard-grid eligibility-university-fields">
                     <label className="form-field wizard-field">
-                      <span>University Name</span>
-                      <input required value={universityName} onChange={(event) => setUniversityName(event.target.value)} />
+                      <span>University</span>
+                      <select required value={instituteId} onChange={(event) => setInstituteId(event.target.value)} disabled={!lookups || Boolean(lookupError)}>
+                        <option value="" disabled>Select university…</option>
+                        {lookups?.institutes.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
+                      </select>
                     </label>
                     <label className="form-field wizard-field">
-                      <span>Program Name</span>
-                      <input required value={programName} onChange={(event) => setProgramName(event.target.value)} />
+                      <span>Program</span>
+                      <select required value={programCategoryId} onChange={(event) => setProgramCategoryId(event.target.value)} disabled={!lookups || Boolean(lookupError)}>
+                        <option value="" disabled>Select program…</option>
+                        {lookups?.programCategories.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
+                      </select>
                     </label>
                     <label className="form-field wizard-field">
                       <span>Batch</span>
-                      <input type="number" min={1900} required value={batch} onChange={(event) => setBatch(event.target.value)} />
+                      <select required value={batchYear} onChange={(event) => setBatchYear(event.target.value)} disabled={!lookups || Boolean(lookupError)}>
+                        <option value="" disabled>Select batch…</option>
+                        {lookups?.batchYears.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
+                      </select>
                     </label>
                     <label className="form-field wizard-field">
                       <span>Session</span>
-                      <select required value={session} onChange={(event) => setSession(event.target.value)}>
+                      <select required value={sessionId} onChange={(event) => setSessionId(event.target.value)} disabled={!lookups || Boolean(lookupError)}>
                         <option value="" disabled>Select session…</option>
-                        <option>Fall</option>
-                        <option>Spring</option>
+                        {lookups?.sessions.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
                       </select>
                     </label>
+                    <label className="form-field wizard-field">
+                      <span>Completion year</span>
+                      <input
+                        type="number"
+                        min={batchYear || 1975}
+                        max={currentYear}
+                        required
+                        value={completionYear}
+                        aria-invalid={Boolean(completionYearError)}
+                        aria-describedby={completionYearError ? 'completion-year-error' : undefined}
+                        onChange={(event) => setCompletionYear(event.target.value)}
+                      />
+                      {completionYearError && <span id="completion-year-error" role="alert">{completionYearError}</span>}
+                    </label>
                   </div>
+                  {lookupError && <p role="alert">{lookupError}</p>}
+                  {!lookups && !lookupError && <p role="status">Loading university and program choices…</p>}
+                  {submitError && <p role="alert">{submitError}</p>}
                 </>
               ) : (
                 <p className="eligibility-foreign-note">If your university is not NCEAC-accredited, you may continue only if it is an HEC-recognized foreign university.</p>
@@ -171,8 +267,8 @@ export function EligibilityDialog({ membership, onAgree, onClose }: { membership
 
         <div className="modal-actions eligibility-actions">
           <button className="button-secondary" onClick={onClose}>Cancel</button>
-          <button ref={agreeRef} className="button-primary" disabled={!canAgree} onClick={() => onAgree(membership === 'Computing Graduate' ? { nceacAccredited, universityName, programName, batch, session } : null)}>
-            <CheckCircle2 size={16} /> I agree that I am eligible for this Membership
+          <button ref={agreeRef} className="button-primary" disabled={!canAgree || isSubmitting} onClick={handleAgree}>
+            <CheckCircle2 size={16} /> {isSubmitting ? 'Starting application…' : 'I agree that I am eligible for this Membership'}
           </button>
         </div>
       </div>

@@ -10,7 +10,7 @@ namespace DTO.Qualification
         public int ProgramCategoryID { get; set; }
         public int IntakeBatchYear { get; set; }
         public int IntakeBatchSession { get; set; }
-        public DateTime CompletionDate { get; set; }
+        public int CompletionYear { get; set; }
         public Nullable<int> DegreeAwardingInstituteID { get; set; }
         public bool IsAffiliated { get; set; }
     }

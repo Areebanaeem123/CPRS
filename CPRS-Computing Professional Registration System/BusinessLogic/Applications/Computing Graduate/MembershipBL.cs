@@ -20,7 +20,12 @@ namespace CPRS_Business_Logic.Membership
     public class MembershipBL : IMembershipBL
     {
         BasicInfoBL basicInfoBL = new BasicInfoBL();
-        QualificationBL qualificationInfoBL = new QualificationBL();
+        private readonly QualificationBL qualificationInfoBL;
+
+        public MembershipBL(QualificationBL qualificationInfoBL)
+        {
+            this.qualificationInfoBL = qualificationInfoBL;
+        }
 
         public List<DropDownList> AllMembershipCategory()
         {

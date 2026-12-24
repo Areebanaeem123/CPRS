@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { MembershipApplication, type Draft } from './MembershipApplication'
 import { EligibilityDialog } from './EligibilityDialog'
-import { forgotPassword, getBasicInformation as getBasicInformationApi, getMailingCities, getMailingDistricts, getMailingInformation as getMailingInformationApi, getMailingProvinces, getCurrentUser, login, logout, register, resetPassword, saveBasicInformation as saveBasicInformationApi, saveMailingInformation as saveMailingInformationApi, type AddressLookupOption, type AuthUser, type BasicInfoPayload, type MailingInfoPayload } from './api'
+import { applyForCG, forgotPassword, getBasicInformation as getBasicInformationApi, getCgApplicationExists, getMailingCities, getMailingDistricts, getMailingInformation as getMailingInformationApi, getMailingProvinces, getCurrentUser, login, logout, register, resetPassword, saveBasicInformation as saveBasicInformationApi, saveMailingInformation as saveMailingInformationApi, type AddressLookupOption, type AuthUser, type BasicInfoPayload, type MailingInfoPayload } from './api'
 import {
   ArrowLeft,
   ArrowRight,
@@ -358,6 +358,33 @@ function App() {
     setSearch('')
   }
 
+  const handleMembershipApply = async (membership: Membership) => {
+    if (applications.some((application) => application.membership === membership && application.draft)) {
+      applyFor(membership)
+      return
+    }
+
+    if (membership === 'Computing Graduate') {
+      try {
+        const { exists } = await getCgApplicationExists()
+        if (exists) {
+          applyFor(membership)
+          return
+        }
+      } catch (error) {
+        setNotice(error instanceof Error ? error.message : 'Could not check your Computing Graduate application.')
+        return
+      }
+    }
+
+    if (membership === 'Computing Graduate' || membership === 'Computing Professional' || membership === 'Computing Associate') {
+      setEligibilityMembership(membership)
+      return
+    }
+
+    applyFor(membership)
+  }
+
   const applyFor = (membership: Membership) => {
     const submittedApplication = applications.find((application) => application.membership === membership && application.draft)
     setActiveMembership(membership)
@@ -534,11 +561,17 @@ function App() {
 
   return (
   <div className="portal-shell">
-  {eligibilityMembership && <EligibilityDialog membership={eligibilityMembership} onClose={() => setEligibilityMembership(null)} onAgree={(details) => {
+  {eligibilityMembership && <EligibilityDialog membership={eligibilityMembership} onClose={() => setEligibilityMembership(null)} onAgree={async (details) => {
     if (!eligibilityMembership) return
     const membership = eligibilityMembership
-    setEligibilityMembership(null)
     if (membership === 'Computing Graduate' && details) {
+      await applyForCG({
+        InstituteID: details.instituteId,
+        ProgramCategoryID: details.programCategoryId,
+        IntakeBatchYear: details.batchYear,
+        IntakeBatchSession: details.sessionId,
+        CompletionYear: details.completionYear,
+      })
       setProfileData((current) => ({
         ...current,
         nceacAccredited: details.nceacAccredited ? 'yes' : 'no',
@@ -546,6 +579,7 @@ function App() {
         ugProgram: details.programName,
         ugIntakeYear: details.batch,
         ugIntakeSession: details.session,
+        ugPassingYear: String(details.completionYear),
       }))
       setDrafts((current) => ({
         ...current,
@@ -556,9 +590,11 @@ function App() {
           ugProgram: details.programName,
           ugIntakeYear: details.batch,
           ugIntakeSession: details.session,
+          ugPassingYear: String(details.completionYear),
         },
       }))
     }
+    setEligibilityMembership(null)
     applyFor(membership)
   }} />}
       <aside className={`sidebar ${mobileNavOpen ? 'sidebar-open' : ''}`}>
@@ -665,15 +701,7 @@ function App() {
                     <span className="forest-code" aria-hidden="true">{item.short}</span>
                     <h2>{item.name}</h2>
                     <p>{item.description}</p>
-                    <button className="forest-button" onClick={() => {
-                      if (applications.some((application) => application.membership === item.name && application.draft)) {
-                        applyFor(item.name)
-                      } else if (item.name === 'Computing Graduate' || item.name === 'Computing Professional' || item.name === 'Computing Associate') {
-                        setEligibilityMembership(item.name)
-                      } else {
-                        applyFor(item.name)
-                      }
-                    }}>{applications.some((application) => application.membership === item.name && application.draft) ? 'View submitted application' : 'Apply for this membership'} <ArrowRight size={15} /></button>
+                    <button className="forest-button" onClick={() => { void handleMembershipApply(item.name) }}>{applications.some((application) => application.membership === item.name && application.draft) ? 'View submitted application' : 'Apply for this membership'} <ArrowRight size={15} /></button>
                   </article>
                 ))}
               </div>

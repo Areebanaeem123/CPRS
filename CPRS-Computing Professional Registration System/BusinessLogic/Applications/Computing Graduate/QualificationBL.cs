@@ -19,183 +19,250 @@ using CPRS_Computing_Professional_Registration_System.Interfaces.Applications.Co
 
 namespace CPRS_Computing_Professional_Registration_System.BusinessLogic.Applications.ComputingGraduate
 {
-    public class QualificationBL: IQualificationBL
+    public class QualificationBL : IQualificationBL
     {
-        // Clients
-        private readonly AASClient aASClient = new AASClient();
+        private readonly AASClient _aasClient;
+        private readonly IDbContextFactory<CPRS_DatabaseContext> _dbContextFactory;
+        private readonly bool _aasEnabled;
 
-        public StringReturnDTO ApplyForCG(string UserId, AddGraduationInfoDTO model)
+        public QualificationBL(
+            AASClient aasClient,
+            IDbContextFactory<CPRS_DatabaseContext> dbContextFactory,
+            IConfiguration configuration)
         {
+            _aasClient = aasClient;
+            _dbContextFactory = dbContextFactory;
+            _aasEnabled = configuration.GetValue<bool>("AAS:Enabled");
+        }
 
-            using (CPRS_DatabaseContext db = new CPRS_DatabaseContext())
+        public async Task<bool> HasExistingCgApplicationAsync(string userId, CancellationToken cancellationToken)
+        {
+            await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+            return await db.MembershipApplication
+                .AsNoTracking()
+                .AnyAsync(application => application.Person.LoginId == userId &&
+                    application.MembershipCatId == (short)MembershipCategoryEnum.Computing_Graduate,
+                    cancellationToken);
+        }
+
+        public async Task<StringReturnDTO> ApplyForCG(
+            string UserId,
+            AddGraduationInfoDTO model,
+            CancellationToken cancellationToken)
+        {
+            if (string.IsNullOrWhiteSpace(UserId))
+                return new StringReturnDTO { IsError = true, message = "Sign in before applying." };
+
+            if (model.InstituteID <= 0 || model.ProgramCategoryID <= 0 ||
+                model.IntakeBatchYear < 1975 || model.IntakeBatchYear > DateTime.Now.Year - 4 ||
+                model.IntakeBatchSession is not (int)SessionEnum.Spring and not (int)SessionEnum.Fall)
             {
-                using (var trans = db.Database.BeginTransaction())
+                return new StringReturnDTO { IsError = true, message = "Choose valid graduate application details." };
+            }
+            if (model.CompletionYear < model.IntakeBatchYear)
+            {
+                return new StringReturnDTO
                 {
-                    try
+                    IsError = true,
+                    message = "Completion year cannot be earlier than the batch year."
+                };
+            }
+            if (model.CompletionYear > DateTime.Now.Year)
+            {
+                return new StringReturnDTO
+                {
+                    IsError = true,
+                    message = $"Completion year cannot be later than {DateTime.Now.Year}."
+                };
+            }
+
+            await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+            var person = await db.Person.SingleOrDefaultAsync(
+                candidate => candidate.LoginId == UserId,
+                cancellationToken);
+            if (person is null)
+                return new StringReturnDTO { IsError = true, message = "Your signed-in profile could not be found." };
+
+            if (await db.MembershipApplication.AnyAsync(
+                    application => application.PersonId == person.Id,
+                    cancellationToken))
+            {
+                return new StringReturnDTO { IsError = true, message = "Membership already Exist" };
+            }
+
+            var hasCnic = !string.IsNullOrWhiteSpace(person.Cnic);
+            var hasPassport = !string.IsNullOrWhiteSpace(person.PassportNumber);
+            if (!hasCnic && !hasPassport)
+            {
+                return new StringReturnDTO
+                {
+                    IsError = true,
+                    message = "Add a CNIC or passport to your profile before applying."
+                };
+            }
+
+            var institute = await db.Institute
+                .AsNoTracking()
+                .Where(candidate => candidate.Id == model.InstituteID)
+                .Select(candidate => new
+                {
+                    candidate.IsAffiliated,
+                    candidate.DegreeAwardingInstituteId
+                })
+                .SingleOrDefaultAsync(cancellationToken);
+            var isValidProgram = await db.ProgramCategory.AnyAsync(
+                program => program.Id == model.ProgramCategoryID &&
+                           program.Status == (short)StatusEnum.Active &&
+                           program.ProgramLevelId == 1,
+                cancellationToken);
+            if (institute is null || !isValidProgram)
+            {
+                return new StringReturnDTO { IsError = true, message = "Choose a valid university and program." };
+            }
+            if (institute.IsAffiliated && institute.DegreeAwardingInstituteId is null)
+            {
+                return new StringReturnDTO
+                {
+                    IsError = true,
+                    message = "The selected affiliated institution has no degree-awarding institution configured."
+                };
+            }
+
+            var accredited = false;
+            var hecAttestedDegree = true;
+            AASStudentVerificationResponseDTO? aasResponse = null;
+            if (_aasEnabled)
+            {
+                var query = new AASStudentVerificationQueryDTO
+                {
+                    IsWithCNIC = hasCnic,
+                    CNIC = hasCnic ? person.Cnic : null,
+                    Passport = hasCnic ? null : person.PassportNumber,
+                    ProgramCategoryID = model.ProgramCategoryID,
+                    InstID = model.InstituteID,
+                    BYear = model.IntakeBatchYear,
+                    BSession = model.IntakeBatchSession
+                };
+                aasResponse = await _aasClient.AccreditStatusForCGAsync(query, cancellationToken);
+                if (aasResponse.Code == 0)
+                {
+                    return new StringReturnDTO
                     {
-
-                        var membershipStatus = db.MembershipApplication.FirstOrDefault(z => z.Person.LoginId == UserId);
-                        if (membershipStatus != null)
-                        {
-                            return new StringReturnDTO { IsError = true, message = "Membership already Exist" };
-                        }
-                        var person = db.Person.SingleOrDefault(m => m.LoginId == UserId);
-                        if (person != null)
-                        {
-                            // Making Model
-                            AASStudentVerificationQueryDTO AASModel = new AASStudentVerificationQueryDTO();
-
-                            if(person.Cnic != null && person.Cnic != "")
-                            {
-                                AASModel.IsWithCNIC = true;
-                                AASModel.CNIC = person.Cnic;
-                            }
-                            else
-                            {
-                                AASModel.IsWithCNIC = false;
-                                AASModel.Passport = person.PassportNumber;
-                            }
-
-                            AASModel.ProgramCategoryID = model.ProgramCategoryID;
-                            AASModel.InstID = model.InstituteID;
-                            AASModel.BYear = model.IntakeBatchYear;
-                            AASModel.BSession = model.IntakeBatchSession;
-
-                            // Call API
-
-                            //model.personCnic = person.Cnic;
-                            //if (aASClient.AccreditStatusForCG(AASModel).Result == true)
-                            //{
-
-                            //}
-                            var accreditedStud = false;
-                         
-                            //var APIResponse = aASClient.AccreditStatusForCG(AASModel);
-                            //if (APIResponse.Code != 0)
-                            //{
-                                //if (APIResponse.IsAccreditedBatch == true)
-                                //{
-                                //accreditedStud = true;
-                                //Adding this line for changes
-                                //accreditedStud = APIResponse.IsAccreditedBatch;
-                          
-                                    Qualification qualification = new Qualification();
-                                    var qual = db.Qualification.SingleOrDefault(m => m.Person.LoginId == UserId);
-                                    if (qual != null)
-                                    {
-                                        qualification = qual;
-                                    }
-                                    else
-                                    {
-                                        qualification.PersonId = person.Id;
-                                        qualification.Status = (short)StatusEnum.Active;
-                                        db.Qualification.Add(qualification);
-                                        db.SaveChanges();
-                                        qual = qualification;
-                                    }
-
-                                    var grad = db.GraduateQualification.SingleOrDefault(m => m.QualificationId == qual.Id);
-                                    if (grad == null)
-                                    {
-                                        GraduateQualification graduate = new GraduateQualification();
-                                        graduate.QualificationId = qual.Id;
-                                        graduate.InstituteId = model.InstituteID;
-                                        graduate.ProgramCatId = model.ProgramCategoryID;
-                                        graduate.IntakeBatchYear = model.IntakeBatchYear;
-                                        graduate.IntakeBatchSession = (short)model.IntakeBatchSession;
-                                        graduate.CompletionYear = model.CompletionDate.Year;
-                                        graduate.IsAffiliated = model.IsAffiliated;
-                                        if (model.IsAffiliated == true)
-                                        {
-                                            graduate.DegreeAwardingId = model.DegreeAwardingInstituteID;
-                                        }
-                                        graduate.Status = (short)StatusEnum.Pending;
-                                        graduate.IsLocked = false;
-                                /////////////////////Data From API//////////////////////////////
-                                //    graduate.IsAccreditated = accreditedStud;
-                                //if (accreditedStud == true && APIResponse.IsDataAvailable==true)
-                                //{
-                                //    graduate.HecAttestedDegree = false;
-                                //}
-                                //else if(accreditedStud ==true && APIResponse.IsDataAvailable==false)
-                                //{
-                                //    graduate.HecAttestedDegree = true;
-                                //}
-                                //else if(accreditedStud==false)
-                                //{
-                                //    graduate.HecAttestedDegree = false;
-                                //}
-                                graduate.IsAccreditated = false;
-                                graduate.HecAttestedDegree = true;
-                                        //graduate.ProgramName = "ssssss";
-                                        db.GraduateQualification.Add(graduate);
-                                    }
-                                    var membership = new MembershipApplication
-                                    {
-                                        PersonId = person.Id,
-                                        MembershipCatId = (short)MembershipCategoryEnum.Computing_Graduate,
-                                        CreatedDate = DateTime.Now,
-
-                                        RegStudId = null,
-
-                                        AccreditatedInstitute = false,
-                                        Status = (short)MemApplicationStatusEnum.Email_Verification
-                                    };
-                                    db.MembershipApplication.Add(membership);
-                                    db.SaveChanges();
-                                    var emailVerificationStatus = db.MembershipStatusLevel
-                                        .Where(m => m.MembershipCatId == (int)MembershipCategoryEnum.Computing_Graduate
-                                            && m.StatusNavigation.EnumId == (int)MemApplicationStatusEnum.Email_Verification)
-                                        .OrderBy(m => m.Id)
-                                        .FirstOrDefault();
-                                    if (emailVerificationStatus == null)
-                                    {
-                                        throw new InvalidOperationException("The Computing Graduate email-verification status is not configured.");
-                                    }
-
-                                    db.MemChangeSet.Add(new MemChangeSet
-                                    {
-                                        ApplicationId = membership.Id,
-                                        MemStatusId = emailVerificationStatus.Id,
-                                        Status = (short)StatusEnum.Active,
-                                        EntryDate = DateTime.Now,
-                                        IsLatest = true
-                                    });
-                                    db.SaveChanges();
-                                    var UserRole = db.UsersRoles.Where(m => m.UserId == UserId).FirstOrDefault();
-                                    db.Remove(UserRole);
-                                    db.SaveChanges();
-                                    var RoleId = db.Roles.Where(m => m.Name == UserRoleTypeEnum.Appylying_CG.ToString()).FirstOrDefault().Id;
-                                    var NewUserRole = new UsersRoles
-                                    {
-                                        UserId = UserId,
-                                        RoleId = RoleId,
-                                    };
-                                    db.UsersRoles.Add(NewUserRole);
-                                    db.SaveChanges();
-                                    trans.Commit();
-                                    return new StringReturnDTO { IsError = false, message = "Membership has been created" };
-                                
-                                
-                            //}
-                            //else
-                            //{
-                            //    return new StringReturnDTO { IsError = true, message = "Unable to create Membership. please try again" };
-                            //}
-                        }
-                        else
-                        {
-                            return new StringReturnDTO { IsError = true, message = "UnAuthorized Action" };
-                        }
-
-                    }
-                    catch (Exception e)
-                    {
-                        Trace.TraceError("Unable to create a membership application: {0}", e);
-                        trans.Rollback();
-                        return new StringReturnDTO { IsError = true, message = "Unable to Create a membership" };
-                    }
+                        IsError = true,
+                        message = string.IsNullOrWhiteSpace(aasResponse.Message)
+                            ? "AAS could not verify this application."
+                            : $"AAS could not verify this application: {aasResponse.Message}"
+                    };
                 }
+
+                accredited = aasResponse.IsAccreditedBatch;
+                hecAttestedDegree = accredited && !aasResponse.IsDataAvailable;
+            }
+            await using var transaction = await db.Database.BeginTransactionAsync(
+                IsolationLevel.Serializable,
+                cancellationToken);
+            try
+            {
+                if (await db.MembershipApplication.AnyAsync(
+                        application => application.PersonId == person.Id,
+                        cancellationToken))
+                {
+                    return new StringReturnDTO { IsError = true, message = "Membership already Exist" };
+                }
+
+                var qualification = await db.Qualification.SingleOrDefaultAsync(
+                    item => item.PersonId == person.Id,
+                    cancellationToken);
+                if (qualification is null)
+                {
+                    qualification = new Qualification
+                    {
+                        PersonId = person.Id,
+                        Status = (short)StatusEnum.Active
+                    };
+                    db.Qualification.Add(qualification);
+                }
+
+                var graduate = await db.GraduateQualification.SingleOrDefaultAsync(
+                    item => item.QualificationId == qualification.Id,
+                    cancellationToken);
+                if (graduate is null)
+                {
+                    graduate = new GraduateQualification
+                    {
+                        Qualification = qualification,
+                        InstituteId = model.InstituteID,
+                        ProgramCatId = model.ProgramCategoryID,
+                        IntakeBatchYear = model.IntakeBatchYear,
+                        IntakeBatchSession = (short)model.IntakeBatchSession,
+                        CompletionYear = model.CompletionYear,
+                        IsAffiliated = institute.IsAffiliated,
+                        DegreeAwardingId = institute.IsAffiliated ? institute.DegreeAwardingInstituteId : null,
+                        Status = (short)StatusEnum.Pending,
+                        IsLocked = false
+                    };
+                    db.GraduateQualification.Add(graduate);
+                }
+
+                graduate.IsAccreditated = accredited;
+                graduate.HecAttestedDegree = hecAttestedDegree;
+
+                var membership = new MembershipApplication
+                {
+                    PersonId = person.Id,
+                    MembershipCatId = (short)MembershipCategoryEnum.Computing_Graduate,
+                    CreatedDate = DateTime.Now,
+                    RegStudId = aasResponse is { RegStdId: > 0 } ? aasResponse.RegStdId : null,
+                    AccreditatedInstitute = accredited,
+                    Status = (short)MemApplicationStatusEnum.Email_Verification
+                };
+                db.MembershipApplication.Add(membership);
+                await db.SaveChangesAsync(cancellationToken);
+
+                var emailVerificationStatus = await db.MembershipStatusLevel
+                    .Where(status => status.MembershipCatId == (int)MembershipCategoryEnum.Computing_Graduate &&
+                                     status.StatusNavigation.EnumId == (int)MemApplicationStatusEnum.Email_Verification)
+                    .OrderBy(status => status.Id)
+                    .FirstOrDefaultAsync(cancellationToken);
+                if (emailVerificationStatus is null)
+                {
+                    throw new InvalidOperationException(
+                        "The Computing Graduate email-verification status is not configured.");
+                }
+
+                var userRole = await db.UsersRoles.FirstOrDefaultAsync(
+                    role => role.UserId == UserId,
+                    cancellationToken);
+                var applyingRole = await db.Roles.FirstOrDefaultAsync(
+                    role => role.Name == UserRoleTypeEnum.Appylying_CG.ToString(),
+                    cancellationToken);
+                if (userRole is null || applyingRole is null)
+                {
+                    throw new InvalidOperationException("The required Computing Graduate user role is not configured.");
+                }
+
+                db.MemChangeSet.Add(new MemChangeSet
+                {
+                    ApplicationId = membership.Id,
+                    MemStatusId = emailVerificationStatus.Id,
+                    Status = (short)StatusEnum.Active,
+                    EntryDate = DateTime.Now,
+                    IsLatest = true
+                });
+                db.UsersRoles.Remove(userRole);
+                db.UsersRoles.Add(new UsersRoles
+                {
+                    UserId = UserId,
+                    RoleId = applyingRole.Id
+                });
+                await db.SaveChangesAsync(cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+                return new StringReturnDTO { IsError = false, message = "Membership has been created" };
+            }
+            catch
+            {
+                await transaction.RollbackAsync(CancellationToken.None);
+                throw;
             }
         }
         public JsonReturnDTO SaveMatricInfo(string UserId, SaveMatricInfoDTO model)

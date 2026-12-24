@@ -61,6 +61,21 @@ export type BasicInfoReadModel = {
 
 export type AddressLookupOption = { id: number; name: string }
 
+export type CgAasLookups = {
+    institutes: AddressLookupOption[]
+    programCategories: AddressLookupOption[]
+    batchYears: AddressLookupOption[]
+    sessions: AddressLookupOption[]
+}
+
+export type ApplyForCGPayload = {
+    InstituteID: number
+    ProgramCategoryID: number
+    IntakeBatchYear: number
+    IntakeBatchSession: number
+    CompletionYear: number
+}
+
 export type MailingInfoReadModel = {
     address: string | null
     cityID: number
@@ -157,6 +172,15 @@ export const getMailingInformation = () =>
 
 export const getMailingProvinces = () =>
     request<AddressLookupOption[]>('/api/computing-graduate/lookups/provinces')
+
+export const getCgAasLookups = () =>
+    request<CgAasLookups>('/api/computing-graduate/lookups/aas')
+
+export const getCgApplicationExists = () =>
+    request<{ exists: boolean }>('/api/computing-graduate/application-exists')
+
+export const applyForCG = (payload: ApplyForCGPayload) =>
+    request<{ isError: boolean; message: string }>('/api/computing-graduate/apply', payload)
 
 export const getMailingDistricts = (provinceId: number) =>
     request<AddressLookupOption[]>(`/api/computing-graduate/lookups/provinces/${provinceId}/districts`)

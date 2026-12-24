@@ -1,8 +1,15 @@
 using CPRS_Computing_Professional_Registration_System.Interfaces;
+using CPRS_Computing_Professional_Registration_System.Interfaces.Applications.ComputingGraduate;
+using CPRS_Computing_Professional_Registration_System.DTOs.Applications.ComputingGraduate;
 using DTO.Basic_Information;
+using DTO.Qualification;
 using Interfaces.Address;
 using Interfaces.Basic_Information;
+using Interfaces.Institute;
+using Interfaces.Program;
 using Microsoft.AspNetCore.Mvc;
+using ReturnCodes;
+using CPRS_Business_Logic.ApiInfrastructure.Client;
 
 namespace CPRS_Computing_Professional_Registration_System.Controllers;
 
@@ -11,8 +18,67 @@ namespace CPRS_Computing_Professional_Registration_System.Controllers;
 public sealed class ComputingGraduateController(
     ICurrentUser currentUser,
     IBasicInfoBL basicInfoBL,
-    IAddressBL addressBL) : ControllerBase
+    IAddressBL addressBL,
+    IInstituteBL instituteBL,
+    IProgramBL programBL,
+    IQualificationBL qualificationBL) : ControllerBase
 {
+    [HttpGet("lookups/aas")]
+    public IActionResult GetAasLookups()
+    {
+        if (string.IsNullOrWhiteSpace(currentUser.UserId))
+            return Unauthorized();
+
+        return Ok(new
+        {
+            institutes = instituteBL.GetAllInstitute(),
+            programCategories = programBL.GetAllProgramCaegory(),
+            batchYears = programBL.GetFullYearsList(),
+            sessions = new[]
+            {
+                new { id = (int)SessionEnum.Spring, name = nameof(SessionEnum.Spring) },
+                new { id = (int)SessionEnum.Fall, name = nameof(SessionEnum.Fall) }
+            }
+        });
+    }
+
+    [HttpGet("application-exists")]
+    public async Task<IActionResult> HasExistingCgApplication(CancellationToken cancellationToken)
+    {
+        var userId = currentUser.UserId;
+        if (string.IsNullOrWhiteSpace(userId))
+            return Unauthorized();
+
+        var exists = await qualificationBL.HasExistingCgApplicationAsync(userId, cancellationToken);
+        return Ok(new { exists });
+    }
+
+    [HttpPost("apply")]
+    public async Task<IActionResult> ApplyForCG(
+        [FromBody] AddGraduationInfoDTO? request,
+        CancellationToken cancellationToken)
+    {
+        var userId = currentUser.UserId;
+        if (string.IsNullOrWhiteSpace(userId))
+            return Unauthorized();
+        if (request is null)
+            return BadRequest(new { message = "Application details are required." });
+
+        try
+        {
+            var result = await qualificationBL.ApplyForCG(userId, request, cancellationToken);
+            if (!result.IsError)
+                return Ok(result);
+            if (result.message == "Membership already Exist")
+                return Conflict(new { message = result.message });
+            return BadRequest(new { message = result.message });
+        }
+        catch (AasVerificationException exception)
+        {
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new { message = exception.Message });
+        }
+    }
+
     [HttpGet("basic-information")]
     public async Task<IActionResult> GetBasicInformation(CancellationToken cancellationToken)
     {

@@ -11,7 +11,8 @@ namespace CPRS_Computing_Professional_Registration_System.Interfaces.Application
 {
     public interface IQualificationBL
     {
-        StringReturnDTO ApplyForCG(string UserId, AddGraduationInfoDTO model);
+        Task<bool> HasExistingCgApplicationAsync(string userId, CancellationToken cancellationToken);
+        Task<StringReturnDTO> ApplyForCG(string UserId, AddGraduationInfoDTO model, CancellationToken cancellationToken);
         JsonReturnDTO SaveMatricInfo(string UserId, SaveMatricInfoDTO model);
         JsonReturnDTO SaveInterInfor(string UserId, SaveInterInfoDTO model);
         JsonReturnDTO SaveGraduateInfo(string UserId, SaveGraduationInfoDTO model, SaveGraduateFilesDTO files);

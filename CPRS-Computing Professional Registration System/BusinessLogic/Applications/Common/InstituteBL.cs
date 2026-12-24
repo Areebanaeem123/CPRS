@@ -17,7 +17,7 @@ namespace CPRS_Business_Logic.Institute
             {
                 return db.Institute
                     .AsNoTracking()
-                    .Where(m => m.Status == (short)StatusEnum.Active)
+                    .Where(m => m.Status == null || m.Status == (short)StatusEnum.Active)
                     .Select(m => new DropDownList
                 {
                     Id = m.Id,
