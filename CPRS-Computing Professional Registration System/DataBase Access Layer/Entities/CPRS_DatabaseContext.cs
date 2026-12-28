@@ -321,11 +321,13 @@ namespace CPRS_Data_Access_Layer.Models
 
             modelBuilder.Entity<GraduateDocument>(entity =>
             {
-                entity.Property(e => e.Degree).IsRequired();
+                entity.Property(e => e.Degree);
 
                 entity.Property(e => e.EntryDate).HasColumnType("date");
 
-                entity.Property(e => e.Transcript1).IsRequired();
+                entity.Property(e => e.Transcript2);
+
+                entity.Property(e => e.Transcript1);
 
                 entity.HasOne(d => d.Graduate)
                     .WithMany(p => p.GraduateDocument)

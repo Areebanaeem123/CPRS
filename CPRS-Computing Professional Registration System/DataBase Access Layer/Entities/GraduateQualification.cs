@@ -15,7 +15,7 @@ namespace CPRS_Data_Access_Layer.Models
         public int QualificationId { get; set; }
         public int InstituteId { get; set; }
         public int ProgramCatId { get; set; }
-        public string ProgramName { get; set; }
+        public string? ProgramName { get; set; }
         public int IntakeBatchYear { get; set; }
         public short IntakeBatchSession { get; set; }
         public int CompletionYear { get; set; }
@@ -25,7 +25,7 @@ namespace CPRS_Data_Access_Layer.Models
         public bool IsAccreditated { get; set; }
         public bool HecAttestedDegree { get; set; }
         public bool IsLocked { get; set; }
-        public string HecticketNumber { get; set; }
+        public string? HecticketNumber { get; set; }
         public short? Status { get; set; }
         public bool? IsDone { get; set; }
         public bool? IsAffiliated { get; set; }

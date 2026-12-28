@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { CheckCircle2, GraduationCap, X } from 'lucide-react'
-import { getCgAasLookups, type CgAasLookups } from './api'
+import { ApiError, getCgAasLookups, type CgAasLookups } from './api'
 
 type EligibilityMembership = 'Computing Graduate' | 'Computing Professional' | 'Computing Associate'
 type NceacUniversityDetails = {
@@ -63,27 +63,40 @@ export function EligibilityDialog({ membership, onAgree, onClose }: { membership
   const [lookups, setLookups] = useState<CgAasLookups | null>(null)
   const [lookupError, setLookupError] = useState('')
   const [submitError, setSubmitError] = useState('')
+  const [canRetry, setCanRetry] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const [verificationStatus, setVerificationStatus] = useState<'idle' | 'verifying' | 'error'>('idle')
   const [instituteId, setInstituteId] = useState('')
+  const [instituteSearch, setInstituteSearch] = useState('')
+  const [instituteDropdownOpen, setInstituteDropdownOpen] = useState(false)
+  const [highlightedInstituteIndex, setHighlightedInstituteIndex] = useState(0)
   const [programCategoryId, setProgramCategoryId] = useState('')
   const [batchYear, setBatchYear] = useState('')
   const [sessionId, setSessionId] = useState('')
   const [completionYear, setCompletionYear] = useState('')
   const currentYear = new Date().getFullYear()
   const completionYearNumber = Number(completionYear)
-  const minimumCompletionDuration = sessionId === String(0) ? 3 : 4
-  const minimumCompletionYear = Number(batchYear) + minimumCompletionDuration
+  const minimumCompletionYear = Number(batchYear) + 4
+  const filteredInstitutes = (lookups?.institutes ?? []).filter((institute) =>
+    institute.name.toLocaleLowerCase().includes(instituteSearch.trim().toLocaleLowerCase()),
+  )
   const completionYearError = completionYear && batchYear && sessionId !== ''
     ? !Number.isInteger(completionYearNumber)
       ? 'Enter a whole completion year.'
       : completionYearNumber < minimumCompletionYear
-        ? `Completion year must be at least ${minimumCompletionDuration} years after the batch year (${minimumCompletionYear} or later).`
+        ? `Completion year must be at least 4 years after the batch year (${minimumCompletionYear} or later).`
         : completionYearNumber > currentYear
           ? `Completion year cannot be later than ${currentYear}.`
           : ''
     : ''
   const detailsComplete = Number(instituteId) > 0 && Number(programCategoryId) > 0 && Number(batchYear) >= 1975 && sessionId !== '' && completionYear !== '' && Number.isInteger(completionYearNumber) && completionYearNumber >= minimumCompletionYear && completionYearNumber <= currentYear
   const canAgree = membership !== 'Computing Graduate' || (nceacAccredited && detailsComplete && lookups !== null && !lookupError)
+
+  const clearVerificationError = () => {
+    setSubmitError('')
+    setCanRetry(false)
+    setVerificationStatus('idle')
+  }
 
   useEffect(() => {
     if (membership !== 'Computing Graduate') return
@@ -100,34 +113,51 @@ export function EligibilityDialog({ membership, onAgree, onClose }: { membership
   }, [membership])
 
   const handleAgree = async () => {
-    setSubmitError('')
+    clearVerificationError()
     setIsSubmitting(true)
     try {
       if (membership === 'Computing Graduate') {
+        setVerificationStatus('verifying')
         const selectedInstitute = lookups?.institutes.find((option) => option.id === Number(instituteId))
         const selectedProgram = lookups?.programCategories.find((option) => option.id === Number(programCategoryId))
         const selectedBatch = lookups?.batchYears.find((option) => option.id === Number(batchYear))
         const selectedSession = lookups?.sessions.find((option) => option.id === Number(sessionId))
         if (!selectedInstitute || !selectedProgram || !selectedBatch || !selectedSession) {
-          setSubmitError('Choose valid university, program, batch, and session values.')
+          setVerificationStatus('error')
+          setSubmitError('We could not verify your details. Please check your university, program, batch and session.')
           return
         }
-        await onAgree({
-          nceacAccredited,
-          instituteId: selectedInstitute.id,
-          programCategoryId: selectedProgram.id,
-          universityName: selectedInstitute.name,
-          programName: selectedProgram.name,
-          batchYear: selectedBatch.id,
-          batch: selectedBatch.name,
-          sessionId: selectedSession.id,
-          session: selectedSession.name,
-          completionYear: Number(completionYear),
-        })
+        try {
+          await onAgree({
+            nceacAccredited,
+            instituteId: selectedInstitute.id,
+            programCategoryId: selectedProgram.id,
+            universityName: selectedInstitute.name,
+            programName: selectedProgram.name,
+            batchYear: selectedBatch.id,
+            batch: selectedBatch.name,
+            sessionId: selectedSession.id,
+            session: selectedSession.name,
+            completionYear: Number(completionYear),
+          })
+          setVerificationStatus('idle')
+        } catch (verificationError) {
+          const retryable = verificationError instanceof ApiError &&
+            (verificationError.status === 0 || verificationError.status === 503)
+          setVerificationStatus('error')
+          setCanRetry(retryable)
+          setSubmitError(retryable
+            ? 'AAS is not responding. Please try again.'
+            : verificationError instanceof Error
+              ? verificationError.message
+              : 'We could not verify your details. Please check your university, program, batch and session.')
+        }
       } else {
         await onAgree(null)
+        setVerificationStatus('idle')
       }
     } catch (error) {
+      setVerificationStatus('error')
       setSubmitError(error instanceof Error ? error.message : 'The application could not be started.')
     } finally {
       setIsSubmitting(false)
@@ -172,10 +202,11 @@ export function EligibilityDialog({ membership, onAgree, onClose }: { membership
               <label className="wizard-check">
                 <input type="checkbox" checked={nceacAccredited} required aria-required="true" onChange={(event) => {
                   const checked = event.target.checked
+                  clearVerificationError()
                   setNceacAccredited(checked)
-                  setSubmitError('')
                   if (!checked) {
                     setInstituteId('')
+                    setInstituteSearch('')
                     setProgramCategoryId('')
                     setBatchYear('')
                     setSessionId('')
@@ -190,28 +221,103 @@ export function EligibilityDialog({ membership, onAgree, onClose }: { membership
                   <div className="wizard-grid eligibility-university-fields">
                     <label className="form-field wizard-field">
                       <span>University</span>
-                      <select required value={instituteId} onChange={(event) => setInstituteId(event.target.value)} disabled={!lookups || Boolean(lookupError)}>
-                        <option value="" disabled>Select university…</option>
-                        {lookups?.institutes.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
-                      </select>
+                      <div className="eligibility-university-picker">
+                        <input
+                          type="search"
+                          role="combobox"
+                          aria-autocomplete="list"
+                          aria-expanded={instituteDropdownOpen}
+                          aria-controls="eligibility-university-options"
+                          aria-activedescendant={instituteDropdownOpen && filteredInstitutes[highlightedInstituteIndex] ? `eligibility-university-${filteredInstitutes[highlightedInstituteIndex].id}` : undefined}
+                          aria-label="Search university names"
+                          aria-required="true"
+                          value={instituteSearch}
+                          placeholder="Search any part of the university name"
+                          onFocus={() => setInstituteDropdownOpen(true)}
+                          onBlur={() => setInstituteDropdownOpen(false)}
+                          onChange={(event) => {
+                            clearVerificationError()
+                            setInstituteSearch(event.target.value)
+                            setInstituteId('')
+                            setHighlightedInstituteIndex(0)
+                            setInstituteDropdownOpen(true)
+                          }}
+                          onKeyDown={(event) => {
+                            if (event.key === 'ArrowDown') {
+                              event.preventDefault()
+                              setInstituteDropdownOpen(true)
+                              setHighlightedInstituteIndex((index) => Math.min(index + 1, filteredInstitutes.length - 1))
+                            } else if (event.key === 'ArrowUp') {
+                              event.preventDefault()
+                              setHighlightedInstituteIndex((index) => Math.max(index - 1, 0))
+                            } else if (event.key === 'Enter' && instituteDropdownOpen && filteredInstitutes[highlightedInstituteIndex]) {
+                              event.preventDefault()
+                              const selected = filteredInstitutes[highlightedInstituteIndex]
+                              clearVerificationError()
+                              setInstituteId(String(selected.id))
+                              setInstituteSearch(selected.name)
+                              setInstituteDropdownOpen(false)
+                            } else if (event.key === 'Escape') {
+                              setInstituteDropdownOpen(false)
+                            }
+                          }}
+                          disabled={!lookups || Boolean(lookupError)}
+                        />
+                        {instituteDropdownOpen && (
+                          <div id="eligibility-university-options" className="eligibility-university-options" role="listbox" aria-label="Universities">
+                            {!instituteSearch.trim() ? (
+                              <div className="eligibility-university-empty">Type to search universities</div>
+                            ) : filteredInstitutes.length === 0 ? (
+                              <div className="eligibility-university-empty">No university found</div>
+                            ) : filteredInstitutes.map((option, index) => (
+                              <div
+                                id={`eligibility-university-${option.id}`}
+                                key={option.id}
+                                className={`eligibility-university-option${highlightedInstituteIndex === index ? ' highlighted' : ''}`}
+                                role="option"
+                                aria-selected={instituteId === String(option.id)}
+                                onMouseDown={(event) => event.preventDefault()}
+                                onMouseEnter={() => setHighlightedInstituteIndex(index)}
+                                onClick={() => {
+                                  clearVerificationError()
+                                  setInstituteId(String(option.id))
+                                  setInstituteSearch(option.name)
+                                  setInstituteDropdownOpen(false)
+                                }}
+                              >
+                                {option.name}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
                     </label>
                     <label className="form-field wizard-field">
                       <span>Program</span>
-                      <select required value={programCategoryId} onChange={(event) => setProgramCategoryId(event.target.value)} disabled={!lookups || Boolean(lookupError)}>
+                      <select required value={programCategoryId} onChange={(event) => {
+                        clearVerificationError()
+                        setProgramCategoryId(event.target.value)
+                      }} disabled={!lookups || Boolean(lookupError)}>
                         <option value="" disabled>Select program…</option>
                         {lookups?.programCategories.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
                       </select>
                     </label>
                     <label className="form-field wizard-field">
                       <span>Batch</span>
-                      <select required value={batchYear} onChange={(event) => setBatchYear(event.target.value)} disabled={!lookups || Boolean(lookupError)}>
+                      <select required value={batchYear} onChange={(event) => {
+                        clearVerificationError()
+                        setBatchYear(event.target.value)
+                      }} disabled={!lookups || Boolean(lookupError)}>
                         <option value="" disabled>Select batch…</option>
                         {lookups?.batchYears.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
                       </select>
                     </label>
                     <label className="form-field wizard-field">
                       <span>Session</span>
-                      <select required value={sessionId} onChange={(event) => setSessionId(event.target.value)} disabled={!lookups || Boolean(lookupError)}>
+                      <select required value={sessionId} onChange={(event) => {
+                        clearVerificationError()
+                        setSessionId(event.target.value)
+                      }} disabled={!lookups || Boolean(lookupError)}>
                         <option value="" disabled>Select session…</option>
                         {lookups?.sessions.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
                       </select>
@@ -227,14 +333,19 @@ export function EligibilityDialog({ membership, onAgree, onClose }: { membership
                         value={completionYear}
                         aria-invalid={Boolean(completionYearError)}
                         aria-describedby={completionYearError ? 'completion-year-error' : undefined}
-                        onChange={(event) => setCompletionYear(event.target.value)}
+                        onChange={(event) => {
+                          clearVerificationError()
+                          setCompletionYear(event.target.value)
+                        }}
                       />
                       {completionYearError && <span id="completion-year-error" role="alert">{completionYearError}</span>}
                     </label>
                   </div>
                   {lookupError && <p role="alert">{lookupError}</p>}
                   {!lookups && !lookupError && <p role="status">Loading university and program choices…</p>}
+                  {verificationStatus === 'verifying' && <p role="status" className="verification-status">Verifying with AAS, this may take a few seconds...</p>}
                   {submitError && <p role="alert">{submitError}</p>}
+                  {submitError && canRetry && <button className="button-secondary" type="button" disabled={isSubmitting || !canAgree} onClick={handleAgree}>Retry</button>}
                 </>
               ) : (
                 <p className="eligibility-foreign-note">If your university is not NCEAC-accredited, you may continue only if it is an HEC-recognized foreign university.</p>
@@ -271,10 +382,10 @@ export function EligibilityDialog({ membership, onAgree, onClose }: { membership
         </dl>
 
         <div className="modal-actions eligibility-actions">
-          <button className="button-secondary" onClick={onClose}>Cancel</button>
-          <button ref={agreeRef} className="button-primary" disabled={!canAgree || isSubmitting} onClick={handleAgree}>
-            <CheckCircle2 size={16} /> {isSubmitting ? 'Starting application…' : 'I agree that I am eligible for this Membership'}
-          </button>
+            <button className="button-secondary" onClick={onClose} disabled={isSubmitting}>Cancel</button>
+            <button ref={agreeRef} className="button-primary" disabled={!canAgree || isSubmitting || verificationStatus === 'verifying' || verificationStatus === 'error'} onClick={handleAgree}>
+                <CheckCircle2 size={16} /> {verificationStatus === 'verifying' ? 'Verifying with AAS...' : isSubmitting ? 'Starting application…' : 'I agree that I am eligible for this Membership'}
+            </button>
         </div>
       </div>
     </div>

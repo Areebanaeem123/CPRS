@@ -237,6 +237,7 @@ function visibleFields(step: SubStep, draft: Draft, membership: string) {
     if (step.id === 'undergrad' && membership === 'Computing Graduate') {
         const graduateFields: FieldDef[] = []
         for (const field of step.fields) {
+            if (field.when && !field.when(draft)) continue
             if (field.key === 'ugInstituteType') {
                 graduateFields.push({ key: 'ugIsAffiliated', label: 'Is affiliated', type: 'select', options: ['Yes', 'No'] })
                 if (draft.ugIsAffiliated === 'Yes') {
@@ -555,6 +556,11 @@ export function MembershipApplication({ membership, draft, readOnly = false, onC
         const transcript1 = toUpload('ugTranscript1')
         const transcript2 = toUpload('ugTranscript2')
         const degree = toUpload('ugDegree')
+        const isAttested = draft.ugHecAttested === 'Yes'
+        const ticketNumber = (draft.ugTicketNumber || '').trim()
+        if (isAttested && !ticketNumber) {
+            throw new Error('HEC ticket number is required when the degree is HEC-attested.')
+        }
         await saveCgGraduateInformation({
             InstituteID: Number(draft.ugInstituteID),
             ProgramCatID: Number(draft.ugProgramCategoryID),
@@ -563,8 +569,8 @@ export function MembershipApplication({ membership, draft, readOnly = false, onC
             PassingYearID: Number(draft.ugCompletionYearID),
             ObtainedCGPA: Number(draft.ugObtainedCgpa),
             TotalCGPA: Number(draft.ugTotalCgpa),
-            IsAttested: draft.ugHecAttested === 'Yes',
-            TicketNumber: draft.ugTicketNumber || null,
+            IsAttested: isAttested,
+            TicketNumber: ticketNumber || null,
             IsAffiliated: draft.ugIsAffiliated === 'Yes',
             DegreeAwardingInstituteID: draft.ugIsAffiliated === 'Yes' ? Number(draft.ugDegreeAwardingInstitute) : null,
             Transcript1: transcript1.data,

@@ -645,6 +645,13 @@ div.metric-card { display: flex; width: 100%; flex-direction: column; align-item
 .eligibility-marker { display: grid; flex: 0 0 auto; width: 26px; height: 26px; place-items: center; border-radius: 50%; background: var(--navy); color: #fff; font-size: 13px; font-weight: 700; }
 .eligibility-subheading { margin: 20px 0 10px; color: var(--navy); font-size: 16px; font-weight: 700; }
 .eligibility-university-fields { margin: 0 0 18px; }
+.eligibility-university-picker { position: relative; }
+.eligibility-university-picker input { width: 100%; }
+.eligibility-university-options { position: absolute; z-index: 5; top: calc(100% + 4px); right: 0; left: 0; max-height: 220px; overflow-y: auto; border: 1px solid #dfe8e3; border-radius: 7px; background: #fff; box-shadow: 0 8px 20px #183c2c1a; }
+.eligibility-university-option, .eligibility-university-empty { padding: 10px 12px; color: #20352c; font-size: 14px; }
+.eligibility-university-option { cursor: pointer; }
+.eligibility-university-option:hover, .eligibility-university-option.highlighted { background: #e8f5ed; }
+.eligibility-university-empty { color: #788791; }
 .eligibility-foreign-note { margin: -5px 0 18px; color: #7b8992; font-size: 13px; line-height: 1.5; }
 .button-primary:disabled { cursor: not-allowed; opacity: .55; }
 .fee-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 0; }

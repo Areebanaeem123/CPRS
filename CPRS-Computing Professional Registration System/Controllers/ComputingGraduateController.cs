@@ -74,9 +74,9 @@ public sealed class ComputingGraduateController(
                 return Conflict(new { message = result.message });
             return BadRequest(new { message = result.message });
         }
-        catch (AasVerificationException exception)
+        catch (AasVerificationException)
         {
-            return StatusCode(StatusCodes.Status503ServiceUnavailable, new { message = exception.Message });
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new { message = "AAS is not responding. Please try again." });
         }
     }
 

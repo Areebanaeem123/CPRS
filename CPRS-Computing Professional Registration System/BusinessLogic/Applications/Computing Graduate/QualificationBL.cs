@@ -59,8 +59,7 @@ namespace CPRS_Computing_Professional_Registration_System.BusinessLogic.Applicat
             {
                 return new StringReturnDTO { IsError = true, message = "Choose valid graduate application details." };
             }
-            var minimumCompletionYear = model.IntakeBatchYear +
-                (model.IntakeBatchSession == (int)SessionEnum.Spring ? 3 : 4);
+            var minimumCompletionYear = model.IntakeBatchYear + 4;
             if (model.CompletionYear < minimumCompletionYear)
             {
                 return new StringReturnDTO
@@ -109,7 +108,8 @@ namespace CPRS_Computing_Professional_Registration_System.BusinessLogic.Applicat
                 .Select(candidate => new
                 {
                     candidate.IsAffiliated,
-                    candidate.DegreeAwardingInstituteId
+                    candidate.DegreeAwardingInstituteId,
+                    candidate.Aasid
                 })
                 .SingleOrDefaultAsync(cancellationToken);
             var isValidProgram = await db.ProgramCategory.AnyAsync(
@@ -126,13 +126,17 @@ namespace CPRS_Computing_Professional_Registration_System.BusinessLogic.Applicat
             AASStudentVerificationResponseDTO? aasResponse = null;
             if (_aasEnabled)
             {
+                if (institute.Aasid == null)
+                {
+                    return new StringReturnDTO { IsError = true, message = "This university is not linked with AAS." };
+                }
                 var query = new AASStudentVerificationQueryDTO
                 {
                     IsWithCNIC = hasCnic,
                     CNIC = hasCnic ? person.Cnic : null,
                     Passport = hasCnic ? null : person.PassportNumber,
                     ProgramCategoryID = model.ProgramCategoryID,
-                    InstID = model.InstituteID,
+                    InstID = Convert.ToInt32(institute.Aasid),
                     BYear = model.IntakeBatchYear,
                     BSession = model.IntakeBatchSession
                 };
@@ -142,9 +146,15 @@ namespace CPRS_Computing_Professional_Registration_System.BusinessLogic.Applicat
                     return new StringReturnDTO
                     {
                         IsError = true,
-                        message = string.IsNullOrWhiteSpace(aasResponse.Message)
-                            ? "AAS could not verify this application."
-                            : $"AAS could not verify this application: {aasResponse.Message}"
+                        message = "We could not verify your details. Please check your university, program, batch and session."
+                    };
+                }
+                if (!aasResponse.IsAccreditedBatch)
+                {
+                    return new StringReturnDTO
+                    {
+                        IsError = true,
+                        message = "This batch is not accredited by NCEAC and is not eligible."
                     };
                 }
 
@@ -304,6 +314,8 @@ namespace CPRS_Computing_Professional_Registration_System.BusinessLogic.Applicat
                 return Error("Sign in before saving graduate information.");
             if (model.TotalCGPA <= 0 || model.ObtainedCGPA < 0 || model.ObtainedCGPA > model.TotalCGPA)
                 return Error("Enter valid obtained and total CGPA values.");
+            if (model.IsAttested && string.IsNullOrWhiteSpace(model.TicketNumber))
+                return Error("HEC ticket number is required when the degree is HEC-attested.");
             if (model.IsAffiliated && model.DegreeAwardingInstituteID is null or <= 0)
                 return Error("Choose a degree-awarding institute for an affiliated university.");
             if (!IsValidGraduateImage(model.Transcript1, model.Transcript1ContentType) ||
@@ -354,7 +366,9 @@ namespace CPRS_Computing_Professional_Registration_System.BusinessLogic.Applicat
 
             graduate.ObtainedCgpa = model.ObtainedCGPA;
             graduate.TotalCgpa = model.TotalCGPA;
-            graduate.HecticketNumber = model.TicketNumber;
+            graduate.HecAttestedDegree = model.IsAttested;
+            if (model.IsAttested && !string.IsNullOrWhiteSpace(model.TicketNumber))
+                graduate.HecticketNumber = model.TicketNumber.Trim();
             graduate.IsAffiliated = model.IsAffiliated;
             graduate.DegreeAwardingId = model.IsAffiliated ? model.DegreeAwardingInstituteID : null;
             graduate.IsDone = true;
@@ -1645,13 +1659,30 @@ namespace CPRS_Computing_Professional_Registration_System.BusinessLogic.Applicat
 
                     var qualification = db.GraduateQualification
                         .AsNoTracking()
-                        .Include(m => m.Institute)
-                        .Include(m => m.ProgramCat)
-                        .Include(m => m.DegreeAwarding)
                         .Where(m => m.Qualification.Person.LoginId == userId
                             && m.ProgramCat.ProgramLevelId == 1
                             && m.Status != (short)StatusEnum.InActive)
                         .OrderByDescending(m => m.Id)
+                        .Select(m => new
+                        {
+                            m.Id,
+                            m.InstituteId,
+                            m.ProgramCatId,
+                            m.IntakeBatchYear,
+                            m.IntakeBatchSession,
+                            m.CompletionYear,
+                            DegreeAwardingInstituteID = (int?)m.DegreeAwardingId,
+                            IsAffiliated = (bool?)m.IsAffiliated,
+                            m.IsLocked,
+                            InstituteName = m.Institute == null ? null : (string?)m.Institute.Name,
+                            ProgramName = m.ProgramCat == null ? null : (string?)m.ProgramCat.Name,
+                            DegreeAwardingInstituteName = m.DegreeAwarding == null ? null : (string?)m.DegreeAwarding.Name,
+                            m.ObtainedCgpa,
+                            m.TotalCgpa,
+                            m.HecAttestedDegree,
+                            TicketNumber = (string?)m.HecticketNumber,
+                            IsDone = (bool?)m.IsDone
+                        })
                         .FirstOrDefault();
                     if (qualification != null)
                     {
@@ -1660,52 +1691,30 @@ namespace CPRS_Computing_Professional_Registration_System.BusinessLogic.Applicat
                         model.IntakeBatchYearID = qualification.IntakeBatchYear;
                         model.IntakeBatchSessionID = qualification.IntakeBatchSession;
                         model.CompletionYear = qualification.CompletionYear;
-                        model.DegreeAwardingInstituteID = qualification.DegreeAwardingId;
+                        model.DegreeAwardingInstituteID = qualification.DegreeAwardingInstituteID;
                         model.IsAffiliated = qualification.IsAffiliated ?? false;
                         model.IsLocked = qualification.IsLocked;
-                        model.Institute = qualification.Institute?.Name;
+                        model.Institute = qualification.InstituteName;
 
-                        //Comment
-                        //if(qualification.HecAttestedDegree != true)
-                        //{
-                        //    model.IsTicketNumberRequired = false;
-                        //}
-                        //else
-                        //{
-                        //    model.IsTicketNumberRequired = true;
-                        //}
-                        model.IsTicketNumberRequired = true;
-                        if (qualification.ProgramCatId != null)
-                        {
-                            //var qual = db.Institute.SingleOrDefault(m => m.Id == qualification.InstituteId);
-                            //model.ProgramCat = qual.Name;
-                            model.ProgramCat = qualification.ProgramCat.Name;
-                        }
+                        model.IsTicketNumberRequired = qualification.HecAttestedDegree == true;
+                        model.ProgramCat = qualification.ProgramName;
 
                         if (qualification.IsAffiliated != null)
                             model.InstituteType = qualification.IsAffiliated != false ? "Affiliated" : "Campus";
 
-                        if (qualification.DegreeAwardingId != null)
-                        {
-                            model.DegreeAwardingInstituteName = qualification.DegreeAwarding?.Name;
-                        }
+                        if (qualification.DegreeAwardingInstituteID != null)
+                            model.DegreeAwardingInstituteName = qualification.DegreeAwardingInstituteName;
 
-                        if (qualification.IntakeBatchYear != null)
-                            model.IntakeBatchYear = qualification.IntakeBatchYear.ToString();
-                        if (qualification.IntakeBatchSession != null)
-                            model.IntakeBatchSession = ((SessionEnum)qualification.IntakeBatchSession).ToString();
-                        if (qualification.CompletionYear != null)
-                            model.PassingYear = qualification.CompletionYear.ToString();
+                        model.IntakeBatchYear = qualification.IntakeBatchYear.ToString();
+                        model.IntakeBatchSession = ((SessionEnum)qualification.IntakeBatchSession).ToString();
+                        model.PassingYear = qualification.CompletionYear.ToString();
                         if (qualification.ObtainedCgpa != null)
                             model.ObtainedCGPA = (float)qualification.ObtainedCgpa;
                         if (qualification.TotalCgpa != null)
                             model.TotalCGPA = (float)qualification.TotalCgpa;
-                        if (qualification.HecAttestedDegree != null)
-                            model.IsAttested = qualification.HecAttestedDegree;
-                        if (qualification.HecticketNumber != null)
-                            model.TicketNumber = qualification.HecticketNumber;
-                        if (qualification.IsDone != null)
-                            model.IsDone = (bool)qualification.IsDone;
+                        model.IsAttested = qualification.HecAttestedDegree;
+                        model.TicketNumber = qualification.TicketNumber;
+                        model.IsDone = qualification.IsDone ?? false;
 
                     }
 
