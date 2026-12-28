@@ -114,6 +114,7 @@ export type CgGraduateInformationReadModel = {
     degreeAwardingInstituteID: number | null
     isAffiliated: boolean
     isLocked: boolean
+    isAccredited: boolean
     institute: string | null
     programCat: string | null
     degreeAwardingInstituteName: string | null
@@ -155,6 +156,12 @@ export type ApplyForCGPayload = {
     IntakeBatchYear: number
     IntakeBatchSession: number
     CompletionYear: number
+}
+
+export type CgApplicationProgress = {
+    steps: Record<string, boolean>
+    missingSteps: string[]
+    isAccredited: boolean | null
 }
 
 export type CgEmploymentCompany = AddressLookupOption
@@ -319,6 +326,9 @@ export const getCgGraduateInformation = () =>
 
 export const saveCgGraduateInformation = (payload: CgGraduateInformationPayload) =>
     request<{ icon: string; message: string; title: string }>('/api/computing-graduate/graduate-information', payload)
+
+export const getCgApplicationProgress = () =>
+    request<CgApplicationProgress>('/api/computing-graduate/application-progress')
 
 export const getCgEmploymentCompanies = () =>
     request<CgEmploymentCompany[]>('/api/computing-graduate/lookups/companies')

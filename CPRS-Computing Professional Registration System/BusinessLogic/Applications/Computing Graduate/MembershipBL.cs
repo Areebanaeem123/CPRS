@@ -122,6 +122,17 @@ namespace CPRS_Business_Logic.Membership
 
                             if (membership != null && membership.Status == (short)MemApplicationStatusEnum.Email_Verification)
                             {
+                                var applicationProgress = qualificationInfoBL.GetCgApplicationProgress(userId);
+                                if (applicationProgress.MissingSteps.Count > 0)
+                                {
+                                    return new JsonReturnDTO
+                                    {
+                                        icon = JsonIconEnum.error.ToString(),
+                                        title = "Unable to submit application!",
+                                        message = $"Complete these steps before submitting: {string.Join(", ", applicationProgress.MissingSteps)}."
+                                    };
+                                }
+
                                 // check all forms data is present Except CNIC and Passport
 
                                 // Basic information check data. (null & "" [empty])

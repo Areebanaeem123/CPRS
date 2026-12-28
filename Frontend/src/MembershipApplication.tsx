@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { ArrowLeft, ArrowRight, Check, FileUp, PencilLine, ShieldCheck } from 'lucide-react'
 import {
+    getCgApplicationProgress,
     getCgEducationLookups,
     getCgEmploymentCompanies,
     getCgEmploymentInformation,
@@ -282,6 +283,9 @@ export function MembershipApplication({ membership, draft, readOnly = false, onC
     const [completed, setCompleted] = useState<Set<string>>(new Set())
     const [declared, setDeclared] = useState(false)
     const [isSaving, setIsSaving] = useState(false)
+    const [isLoadingProgress, setIsLoadingProgress] = useState(false)
+    const [missingCgSteps, setMissingCgSteps] = useState(['Personal details', 'Mailing address', 'Domicile Address', 'Identity documents', 'Matric / O-Level', 'Intermediate / A-Level', 'Undergraduate qualification', 'Employment information'])
+    const [savedCgAccreditation, setSavedCgAccreditation] = useState<boolean | null>(null)
     const [isLoadingBasicInfo, setIsLoadingBasicInfo] = useState(false)
     const [isLoadingMailingInfo, setIsLoadingMailingInfo] = useState(false)
     const [isLoadingMailingOptions, setIsLoadingMailingOptions] = useState(false)
@@ -314,6 +318,26 @@ export function MembershipApplication({ membership, draft, readOnly = false, onC
     onChangeRef.current = onChange
     const steps = applicationSteps(membership)
     const step = steps[index]
+
+    useEffect(() => {
+        if (membership !== 'Computing Graduate') return
+        let active = true
+        setIsLoadingProgress(true)
+        getCgApplicationProgress()
+            .then((progress) => {
+                if (!active) return
+                setCompleted(new Set(Object.entries(progress.steps).filter(([, isComplete]) => isComplete).map(([stepId]) => stepId)))
+                setMissingCgSteps(progress.missingSteps)
+                setSavedCgAccreditation(progress.isAccredited)
+            })
+            .catch((error: unknown) => {
+                if (active) setFormError(error instanceof Error ? error.message : 'Unable to load saved application progress.')
+            })
+            .finally(() => {
+                if (active) setIsLoadingProgress(false)
+            })
+        return () => { active = false }
+    }, [membership])
 
     useEffect(() => {
         if (membership !== 'Computing Graduate') return
@@ -514,6 +538,7 @@ export function MembershipApplication({ membership, draft, readOnly = false, onC
                 ugIntakeSession: saved.intakeBatchSession ?? '',
                 ugPassingYear: saved.passingYear ?? '',
                 ugIsAffiliated: saved.isAffiliated ? 'Yes' : 'No',
+                nceacAccredited: saved.isAccredited ? 'yes' : 'no',
                 ugDegreeAwardingInstitute: saved.degreeAwardingInstituteID ? String(saved.degreeAwardingInstituteID) : '',
                 ugObtainedCgpa: saved.obtainedCGPA > 0 ? String(saved.obtainedCGPA) : '',
                 ugTotalCgpa: saved.totalCGPA > 0 ? String(saved.totalCGPA) : '',
@@ -832,14 +857,18 @@ export function MembershipApplication({ membership, draft, readOnly = false, onC
 
     const handleContinue = async (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault()
-        if (isLoadingBasicInfo || isLoadingMailingInfo || isLoadingMailingOptions || isLoadingDomicile || isLoadingDocuments || isLoadingEducation || isLoadingEmployment || isLoadingGraduate) return
+        if (isLoadingProgress || isLoadingBasicInfo || isLoadingMailingInfo || isLoadingMailingOptions || isLoadingDomicile || isLoadingDocuments || isLoadingEducation || isLoadingEmployment || isLoadingGraduate) return
         if (step.id === 'review') {
-            const error = validateApplication()
-            if (error) {
-                setFormError(error)
+            if (membership === 'Computing Graduate' && missingCgSteps.length > 0) {
+                setFormError(`Complete these steps before submitting: ${missingCgSteps.join(', ')}.`)
                 return
             }
-            if (declared) onSubmit()
+            const error = membership === 'Computing Graduate' ? '' : validateApplication()
+                if (error) {
+                    setFormError(error)
+                    return
+                }
+                if (declared) onSubmit()
             return
         }
         const error = validateStep()
@@ -948,7 +977,22 @@ export function MembershipApplication({ membership, draft, readOnly = false, onC
                 setIsSaving(false)
             }
         }
-        setCompleted((current) => new Set(current).add(step.id))
+        if (membership === 'Computing Graduate') {
+            setIsLoadingProgress(true)
+            try {
+                const progress = await getCgApplicationProgress()
+                setCompleted(new Set(Object.entries(progress.steps).filter(([, isComplete]) => isComplete).map(([stepId]) => stepId)))
+                setMissingCgSteps(progress.missingSteps)
+                setSavedCgAccreditation(progress.isAccredited)
+            } catch (error) {
+                setFormError(error instanceof Error ? error.message : 'Unable to refresh saved application progress.')
+                return
+            } finally {
+                setIsLoadingProgress(false)
+            }
+        } else {
+            setCompleted((current) => new Set(current).add(step.id))
+        }
         goTo(index + 1)
     }
 
@@ -970,7 +1014,7 @@ export function MembershipApplication({ membership, draft, readOnly = false, onC
                 <div className="panel-heading">
                     <div><h2>Submitted application details</h2><p>This form is view-only because the application has been submitted.</p></div>
                 </div>
-                <ReviewSummary draft={draft} membership={membership} steps={steps} readOnly />
+                <ReviewSummary draft={draft} membership={membership} steps={steps} readOnly savedCgAccreditation={savedCgAccreditation} />
                 <div className="wizard-actions">
                     <span className="wizard-save-note"><ShieldCheck size={14} /> Submitted application · View only</span>
                     <button type="button" className="button-secondary" onClick={onCancel}><ArrowLeft size={15} /> Back to overview</button>
@@ -1044,7 +1088,7 @@ export function MembershipApplication({ membership, draft, readOnly = false, onC
                 )}
 
                 {step.id === 'review' ? (
-                    <ReviewSummary draft={draft} membership={membership} steps={steps} onEdit={goTo} />
+                    <ReviewSummary draft={draft} membership={membership} steps={steps} onEdit={goTo} savedCgAccreditation={savedCgAccreditation} />
                 ) : (
                     fields.length > 0 && (
                         <div className="wizard-grid">
@@ -1106,6 +1150,9 @@ export function MembershipApplication({ membership, draft, readOnly = false, onC
                 {draft.mailingLocked === 'true' && step.id === 'mailing' && <p className="wizard-save-note" role="status">Your personal information is locked; mailing details cannot be changed.</p>}
                 {formError && <p className="wizard-error" role="alert">{formError}</p>}
 
+                {step.id === 'review' && membership === 'Computing Graduate' && missingCgSteps.length > 0 && (
+                    <p className="wizard-error" role="alert">Complete these steps before submitting: {missingCgSteps.join(', ')}.</p>
+                )}
                 {step.id === 'review' && (
                     <label className="wizard-check wizard-declaration">
                         <input type="checkbox" required checked={declared} onChange={(event) => setDeclared(event.target.checked)} />
@@ -1116,7 +1163,7 @@ export function MembershipApplication({ membership, draft, readOnly = false, onC
                 <div className="wizard-actions">
                     {index === 0 ? <button type="button" className="button-secondary" onClick={onCancel}>Cancel</button> : <button type="button" className="button-secondary" onClick={() => goTo(index - 1)}><ArrowLeft size={15} /> Back</button>}
                     <span className="wizard-save-note"><ShieldCheck size={14} /> Draft kept in this preview session</span>
-                    <button type="submit" className="button-primary" disabled={isSaving || isLoadingBasicInfo || isLoadingMailingInfo || isLoadingMailingOptions || isLoadingDomicile || isLoadingDocuments || isLoadingEducation || isLoadingEmployment || isLoadingGraduate}>{isLoadingBasicInfo || isLoadingMailingInfo || isLoadingMailingOptions || isLoadingDomicile || isLoadingDocuments || isLoadingEducation || isLoadingEmployment || isLoadingGraduate ? 'Loading…' : isSaving ? 'Saving…' : step.id === 'review' ? <>Submit application <Check size={15} /></> : <>Save & continue <ArrowRight size={15} /></>}</button>
+                    <button type="submit" className="button-primary" disabled={isSaving || isLoadingProgress || isLoadingBasicInfo || isLoadingMailingInfo || isLoadingMailingOptions || isLoadingDomicile || isLoadingDocuments || isLoadingEducation || isLoadingEmployment || isLoadingGraduate || (step.id === 'review' && membership === 'Computing Graduate' && missingCgSteps.length > 0)}>{isLoadingProgress || isLoadingBasicInfo || isLoadingMailingInfo || isLoadingMailingOptions || isLoadingDomicile || isLoadingDocuments || isLoadingEducation || isLoadingEmployment || isLoadingGraduate ? 'Loading…' : isSaving ? 'Saving…' : step.id === 'review' ? <>Submit application <Check size={15} /></> : <>Save & continue <ArrowRight size={15} /></>}</button>
                 </div>
             </form>
         </div>
@@ -1211,7 +1258,7 @@ function WizardField({ field, draft, locked = false, options, maxFileSize, onCha
     )
 }
 
-function ReviewSummary({ draft, membership, steps, onEdit, readOnly = false }: { draft: Draft; membership: string; steps: SubStep[]; onEdit?: (index: number) => void; readOnly?: boolean }) {
+function ReviewSummary({ draft, membership, steps, onEdit, readOnly = false, savedCgAccreditation }: { draft: Draft; membership: string; steps: SubStep[]; onEdit?: (index: number) => void; readOnly?: boolean; savedCgAccreditation: boolean | null }) {
     return (
         <div className="review-sections">
             {steps.slice(0, -1).map((step, stepIndex) => (
@@ -1222,7 +1269,7 @@ function ReviewSummary({ draft, membership, steps, onEdit, readOnly = false }: {
                     </div>
                     <dl>
                         {step.id === 'permanent' && draft.permanentSame === 'yes' && <div className="wide"><dt>Domicile Address</dt><dd>Same as mailing address</dd></div>}
-                        {step.id === 'personal' && membership === 'Computing Graduate' && <div className="wide"><dt>University accredited by NCEAC</dt><dd>{draft.nceacAccredited === 'yes' ? 'Yes' : 'No'}</dd></div>}
+                        {step.id === 'personal' && membership === 'Computing Graduate' && <div className="wide"><dt>University accredited by NCEAC</dt><dd>{savedCgAccreditation ?? draft.nceacAccredited === 'yes' ? 'Yes' : 'No'}</dd></div>}
                         {step.id === 'experience' && membership === 'Computing Graduate' && <div className="wide"><dt>Currently employed</dt><dd>{draft.employed === 'yes' ? 'Yes' : draft.employed === 'no' ? 'No' : '—'}</dd></div>}
                         {visibleFields(step, draft, membership).filter((field) => !readOnly || displayValue(field, draft) !== '—').map((field) => <div key={field.key} className={field.wide ? 'wide' : undefined}><dt>{field.label}</dt><dd>{displayValue(field, draft)}</dd></div>)}
                     </dl>

@@ -1724,6 +1724,7 @@ namespace CPRS_Computing_Professional_Registration_System.BusinessLogic.Applicat
                             DegreeAwardingInstituteID = (int?)m.DegreeAwardingId,
                             IsAffiliated = (bool?)m.IsAffiliated,
                             m.IsLocked,
+                            m.IsAccreditated,
                             InstituteName = m.Institute == null ? null : (string?)m.Institute.Name,
                             ProgramName = m.ProgramCat == null ? null : (string?)m.ProgramCat.Name,
                             DegreeAwardingInstituteName = m.DegreeAwarding == null ? null : (string?)m.DegreeAwarding.Name,
@@ -1744,6 +1745,7 @@ namespace CPRS_Computing_Professional_Registration_System.BusinessLogic.Applicat
                         model.DegreeAwardingInstituteID = qualification.DegreeAwardingInstituteID;
                         model.IsAffiliated = qualification.IsAffiliated ?? false;
                         model.IsLocked = qualification.IsLocked;
+                        model.IsAccredited = qualification.IsAccreditated;
                         model.Institute = qualification.InstituteName;
 
                         model.IsTicketNumberRequired = qualification.HecAttestedDegree == true;
@@ -2010,6 +2012,189 @@ namespace CPRS_Computing_Professional_Registration_System.BusinessLogic.Applicat
         }
 
 
+
+        public CgApplicationProgressDTO GetCgApplicationProgress(string userId)
+        {
+            using var db = new CPRS_DatabaseContext();
+            var progress = new CgApplicationProgressDTO
+            {
+                Steps = new Dictionary<string, bool>
+                {
+                    ["personal"] = false,
+                    ["mailing"] = false,
+                    ["permanent"] = false,
+                    ["documents"] = false,
+                    ["matric"] = false,
+                    ["intermediate"] = false,
+                    ["undergrad"] = false,
+                    ["experience"] = false
+                }
+            };
+
+            var person = db.Person
+                .AsNoTracking()
+                .Where(candidate => candidate.LoginId == userId)
+                .Select(candidate => new
+                {
+                    candidate.Id,
+                    candidate.Name,
+                    candidate.FatherName,
+                    candidate.MotherName,
+                    candidate.Cnic,
+                    candidate.PassportNumber,
+                    candidate.Dob,
+                    candidate.Email,
+                    candidate.Nationality,
+                    candidate.PhoneNumber,
+                    candidate.Religion,
+                    candidate.GenderId,
+                    candidate.IsPakistani,
+                    HasMailingAddress = candidate.MailingAddress != null &&
+                        candidate.MailingAddress.Address1 != null && candidate.MailingAddress.Address1 != "" &&
+                        candidate.MailingAddress.CityId != null && candidate.MailingAddress.DistrictId != null &&
+                        candidate.MailingAddress.RegionId != null && candidate.MailingAddress.CountryId != null,
+                    HasDomicileAddress = candidate.DomicileDetail != null &&
+                        candidate.DomicileDetail.Address1 != null && candidate.DomicileDetail.Address1 != "" &&
+                        candidate.DomicileDetail.CityId != null && candidate.DomicileDetail.DistrictId != null &&
+                        candidate.DomicileDetail.RegionId != null && candidate.DomicileDetail.CountryId != null,
+                    HasProfilePhoto = candidate.PersonPhoto.Any(photo =>
+                        photo.Status == (short)StatusEnum.Active && photo.Photo != null),
+                    HasIdentityDocuments = candidate.PersonDocument.Any(document =>
+                        document.Status == (short)StatusEnum.Active &&
+                        document.CnicFront != null && document.CnicBack != null)
+                })
+                .FirstOrDefault();
+
+            if (person is not null)
+            {
+                progress.Steps["personal"] =
+                    !string.IsNullOrWhiteSpace(person.Name) &&
+                    !string.IsNullOrWhiteSpace(person.FatherName) &&
+                    !string.IsNullOrWhiteSpace(person.MotherName) &&
+                    person.Dob != default &&
+                    !string.IsNullOrWhiteSpace(person.Email) &&
+                    !string.IsNullOrWhiteSpace(person.Nationality) &&
+                    !string.IsNullOrWhiteSpace(person.PhoneNumber) &&
+                    person.Religion is > 0 && person.GenderId is > 0 &&
+                    (person.IsPakistani == true
+                        ? !string.IsNullOrWhiteSpace(person.Cnic)
+                        : person.IsPakistani == false && !string.IsNullOrWhiteSpace(person.PassportNumber));
+                progress.Steps["mailing"] = person.HasMailingAddress;
+                progress.Steps["permanent"] = person.HasDomicileAddress;
+                progress.Steps["documents"] = person.HasProfilePhoto && person.HasIdentityDocuments;
+            }
+
+            var educationRecords = db.UndergraduateQualification
+                .AsNoTracking()
+                .Where(qualification => qualification.Qualification.Person.LoginId == userId &&
+                    (qualification.ProgramCat.ProgramLevel.StudyYears == 10 ||
+                     qualification.ProgramCat.ProgramLevel.StudyYears == 12))
+                .OrderByDescending(qualification => qualification.Id)
+                .Select(qualification => new
+                {
+                    StudyYears = qualification.ProgramCat.ProgramLevel.StudyYears,
+                    qualification.BoardId,
+                    qualification.ProgramCatId,
+                    qualification.InTakeBatchYear,
+                    qualification.PassingYear,
+                    qualification.ObtainedMarks,
+                    qualification.TotalMarks,
+                    HasRequiredUploads = qualification.UndergraduateDocument.Any(document =>
+                        document.Status == (short)StatusEnum.Active &&
+                        document.MarkSheet != null && document.Certificate != null)
+                })
+                .ToList();
+            var matric = educationRecords.FirstOrDefault(qualification => qualification.StudyYears == 10);
+            progress.Steps["matric"] = matric is not null && matric.BoardId > 0 && matric.ProgramCatId > 0 &&
+                matric.InTakeBatchYear is > 0 && matric.PassingYear is > 0 &&
+                matric.ObtainedMarks is > 0 && matric.TotalMarks is > 0 && matric.HasRequiredUploads;
+            var intermediate = educationRecords.FirstOrDefault(qualification => qualification.StudyYears == 12);
+            progress.Steps["intermediate"] = intermediate is not null && intermediate.BoardId > 0 &&
+                intermediate.ProgramCatId > 0 && intermediate.InTakeBatchYear is > 0 &&
+                intermediate.PassingYear is > 0 && intermediate.ObtainedMarks is > 0 &&
+                intermediate.TotalMarks is > 0 && intermediate.HasRequiredUploads;
+
+            var graduate = db.GraduateQualification
+                .AsNoTracking()
+                .Where(qualification => qualification.Qualification.Person.LoginId == userId &&
+                    qualification.ProgramCat.ProgramLevelId == 1 &&
+                    qualification.Status != (short)StatusEnum.InActive)
+                .OrderByDescending(qualification => qualification.Id)
+                .Select(qualification => new
+                {
+                    qualification.InstituteId,
+                    qualification.ProgramCatId,
+                    qualification.IntakeBatchYear,
+                    qualification.IntakeBatchSession,
+                    qualification.CompletionYear,
+                    qualification.ObtainedCgpa,
+                    qualification.TotalCgpa,
+                    qualification.IsAffiliated,
+                    qualification.DegreeAwardingId,
+                    qualification.IsAccreditated,
+                    qualification.HecAttestedDegree,
+                    qualification.HecticketNumber,
+                    HasRequiredUploads = qualification.GraduateDocument.Any(document =>
+                        document.Status == (short)StatusEnum.Active &&
+                        document.Transcript1 != null && document.Degree != null)
+                })
+                .FirstOrDefault();
+            progress.IsAccredited = graduate is null ? null : graduate.IsAccreditated;
+            progress.Steps["undergrad"] = graduate is not null && graduate.InstituteId > 0 &&
+                graduate.ProgramCatId > 0 && graduate.IntakeBatchYear > 0 &&
+                graduate.IntakeBatchSession > 0 && graduate.CompletionYear > 0 &&
+                graduate.ObtainedCgpa is > 0 && graduate.TotalCgpa is > 0 &&
+                (graduate.IsAffiliated != true || graduate.DegreeAwardingId is > 0) &&
+                (!graduate.HecAttestedDegree || !string.IsNullOrWhiteSpace(graduate.HecticketNumber)) &&
+                graduate.HasRequiredUploads;
+
+            var experience = db.JobExperience
+                .AsNoTracking()
+                .Where(record => record.Person.LoginId == userId &&
+                    record.Status == (short)StatusEnum.Active)
+                .OrderByDescending(record => record.Id)
+                .Select(record => new
+                {
+                    record.FYPName,
+                    record.CompanyId,
+                    record.OtherCompanyName,
+                    record.Designation,
+                    record.ContractTypeId,
+                    record.ContactNo,
+                    record.MinSalary,
+                    record.MaxSalary,
+                    record.ExperienceInYear,
+                    record.StartDate
+                })
+                .FirstOrDefault();
+            progress.Steps["experience"] = experience is not null &&
+                (!string.IsNullOrWhiteSpace(experience.FYPName) ||
+                 (experience.FYPName is null &&
+                  (experience.CompanyId is > 0 || !string.IsNullOrWhiteSpace(experience.OtherCompanyName)) &&
+                  !string.IsNullOrWhiteSpace(experience.Designation) &&
+                  experience.ContractTypeId is >= 1 and <= 3 &&
+                  !string.IsNullOrWhiteSpace(experience.ContactNo) &&
+                  experience.MinSalary is > 0 && experience.MaxSalary is > 0 &&
+                  experience.MinSalary <= experience.MaxSalary &&
+                  experience.ExperienceInYear is > 0 && experience.StartDate is not null));
+
+            var stepTitles = new Dictionary<string, string>
+            {
+                ["personal"] = "Personal details",
+                ["mailing"] = "Mailing address",
+                ["permanent"] = "Domicile Address",
+                ["documents"] = "Identity documents",
+                ["matric"] = "Matric / O-Level",
+                ["intermediate"] = "Intermediate / A-Level",
+                ["undergrad"] = "Undergraduate qualification",
+                ["experience"] = "Employment information"
+            };
+            progress.MissingSteps = progress.Steps
+                .Where(step => !step.Value)
+                .Select(step => stepTitles[step.Key])
+                .ToList();
+            return progress;
+        }
 
         // Employment Info
 

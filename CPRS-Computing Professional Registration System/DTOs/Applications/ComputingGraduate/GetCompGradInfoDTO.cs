@@ -23,6 +23,13 @@ namespace DTO.Membership
 
     }
 
+    public class CgApplicationProgressDTO
+    {
+        public Dictionary<string, bool> Steps { get; set; } = new();
+        public List<string> MissingSteps { get; set; } = new();
+        public bool? IsAccredited { get; set; }
+    }
+
     public class BasicInformationDTO
     {
         public string ApplicantName { get; set; }
@@ -110,6 +117,7 @@ namespace DTO.Membership
         public int? DegreeAwardingInstituteID { get; set; }
         public bool IsAffiliated { get; set; }
         public bool IsLocked { get; set; }
+        public bool IsAccredited { get; set; }
         public string? Institute { get; set; }
         public string? ProgramCat { get; set; }
         public string? InstituteType { get; set; }

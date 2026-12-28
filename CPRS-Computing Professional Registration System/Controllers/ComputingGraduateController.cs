@@ -158,6 +158,16 @@ public sealed class ComputingGraduateController(
             : Ok(result);
     }
 
+    [HttpGet("application-progress")]
+    public IActionResult GetApplicationProgress()
+    {
+        var userId = currentUser.UserId;
+        if (string.IsNullOrWhiteSpace(userId))
+            return Unauthorized();
+
+        return Ok(qualificationBL.GetCgApplicationProgress(userId));
+    }
+
     [HttpGet("lookups/companies")]
     public IActionResult GetEmploymentCompanies()
     {
