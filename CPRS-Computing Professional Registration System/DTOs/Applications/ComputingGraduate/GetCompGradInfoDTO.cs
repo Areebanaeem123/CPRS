@@ -131,15 +131,15 @@ namespace DTO.Membership
     public class EmploymentDTO
     {
         public int CompanyId { get; set; }
-        public string CompanyName { get; set; }
+        public string? CompanyName { get; set; }
 
-        public string FYPProjectName { get; set; }
-        public string OtherCompanyName { get; set; }
+        public string? FYPProjectName { get; set; }
+        public string? OtherCompanyName { get; set; }
 
         public int EmploymentTypeId { get; set; }
 
-        public string Designation { get; set; }
-        public string ContactNo { get; set; }
+        public string? Designation { get; set; }
+        public string? ContactNo { get; set; }
         public int MaxSalary { get; set; }
         public int MinSalary { get; set; }
 
@@ -153,7 +153,7 @@ namespace DTO.Membership
 
 
 
-        public int Experience { get; set; }
+        public double Experience { get; set; }
 
         public bool? IsEmployed { get; set; }
 

@@ -698,10 +698,69 @@ namespace CPRS_Computing_Professional_Registration_System.BusinessLogic.Applicat
                             }
 
                             JobExperience experience;
-                            var activeExperience = db.JobExperience
+                            var activeExperiences = db.JobExperience
                                 .Where(x => x.PersonId == person.Id && x.Status == (short)StatusEnum.Active)
-                                .OrderByDescending(x => x.Id)
-                                .FirstOrDefault();
+                                .ToList();
+                            var activeExperience = activeExperiences.OrderByDescending(experience => experience.Id).FirstOrDefault();
+                            if (model.IsEmployed is null)
+                            {
+                                return new JsonReturnDTO { icon = JsonIconEnum.error.ToString(), message = "Choose whether you are currently employed.", title = "Error" };
+                            }
+                            if (activeExperiences.Any(experience => experience.IsLocked == true))
+                            {
+                                return new JsonReturnDTO { icon = JsonIconEnum.error.ToString(), message = "Your employment information is locked and cannot be changed.", title = "Error" };
+                            }
+                            if (model.IsEmployed == true)
+                            {
+                                if (model.CompanyId <= 0 || model.Experience <= 0 || double.IsNaN(model.Experience) || double.IsInfinity(model.Experience) ||
+                                    model.MaxSalary <= 0 || model.MinSalary <= 0 || model.MinSalary > model.MaxSalary ||
+                                    string.IsNullOrWhiteSpace(model.Designation) || string.IsNullOrWhiteSpace(model.ContactNo) ||
+                                    model.EmploymentTypeId < 1 || model.EmploymentTypeId > 3 || model.joiningDate is null ||
+                                    (model.leavingDate is not null && model.leavingDate < model.joiningDate))
+                                {
+                                    return new JsonReturnDTO { icon = JsonIconEnum.error.ToString(), message = "Complete all required employment fields with valid values.", title = "Error" };
+                                }
+                                if (model.CompanyId == 1000)
+                                {
+                                    if (string.IsNullOrWhiteSpace(model.OtherCompanyName))
+                                        return new JsonReturnDTO { icon = JsonIconEnum.error.ToString(), message = "Enter the other employer name.", title = "Error" };
+                                }
+                                else if (!db.CompanyName.Any(company => company.Id == model.CompanyId && company.Status == (short)StatusEnum.Active))
+                                {
+                                    return new JsonReturnDTO { icon = JsonIconEnum.error.ToString(), message = "Choose an active employer from the list.", title = "Error" };
+                                }
+                            }
+                            else if (string.IsNullOrWhiteSpace(model.FYPProjectName))
+                            {
+                                return new JsonReturnDTO { icon = JsonIconEnum.error.ToString(), message = "Enter your final year project title.", title = "Error" };
+                            }
+
+                            var isUnchanged = activeExperiences.Count == 1 && activeExperience is not null &&
+                                (model.IsEmployed == true
+                                    ? activeExperience.FYPName is null &&
+                                        activeExperience.CompanyId == (model.CompanyId == 1000 ? (int?)null : model.CompanyId) &&
+                                        string.Equals(activeExperience.OtherCompanyName, model.CompanyId == 1000 ? model.OtherCompanyName : null, StringComparison.Ordinal) &&
+                                        string.Equals(activeExperience.Designation, model.Designation, StringComparison.Ordinal) &&
+                                        string.Equals(activeExperience.ContactNo, model.ContactNo, StringComparison.Ordinal) &&
+                                        activeExperience.MinSalary == model.MinSalary &&
+                                        activeExperience.MaxSalary == model.MaxSalary &&
+                                        activeExperience.ExperienceInYear == model.Experience &&
+                                        activeExperience.ContractTypeId == model.EmploymentTypeId &&
+                                        activeExperience.StartDate?.Date == model.joiningDate?.Date &&
+                                        activeExperience.Enddate?.Date == model.leavingDate?.Date
+                                    : activeExperience.FYPName is not null &&
+                                        string.Equals(activeExperience.FYPName, model.FYPProjectName!.Trim(), StringComparison.Ordinal));
+                            if (isUnchanged)
+                            {
+                                trans.Commit();
+                                return new JsonReturnDTO { icon = JsonIconEnum.success.ToString(), message = "Your data has been saved successfully", title = JsonIconEnum.success.ToString() };
+                            }
+
+                            foreach (var oldExperience in activeExperiences)
+                            {
+                                oldExperience.Status = (short)StatusEnum.InActive;
+                            }
+
                             if (activeExperience == null)
                             {
                                 experience = new JobExperience();
@@ -762,11 +821,7 @@ namespace CPRS_Computing_Professional_Registration_System.BusinessLogic.Applicat
                                         return new JsonReturnDTO { icon = JsonIconEnum.error.ToString(), message = "FYP Field Not Empty", title = "Error" };
                                     }
 
-                                    experience.FYPName = model.FYPProjectName;
-
-
-                                    experience.CompanyId = 26;
-
+                                    experience.FYPName = model.FYPProjectName.Trim();
                                     experience.Designation = "UnEmployed";
 
 
@@ -787,7 +842,7 @@ namespace CPRS_Computing_Professional_Registration_System.BusinessLogic.Applicat
 
 
 
-                                var experienceData = activeExperience;
+                                var experienceData = new JobExperience();
 
 
                                 if (experienceData != null)
@@ -799,13 +854,7 @@ namespace CPRS_Computing_Professional_Registration_System.BusinessLogic.Applicat
                                         if (model.CompanyId != null && model.Experience != 0 && model.MaxSalary != 0 && model.MinSalary != 0 && model.ContactNo != null && model.Designation != null && model.EmploymentTypeId != 0 && model.joiningDate != null)
                                         {
 
-                                            experienceData.Status = (short)StatusEnum.InActive;
-                                            db.Entry(experienceData).State = EntityState.Modified;
-
-
-
-                                            //JobExperience jobExp = new JobExperience();
-                                            experience = new JobExperience();
+                                            experience = experienceData;
 
                                             if (model.CompanyId == 1000)
                                             {
@@ -821,6 +870,7 @@ namespace CPRS_Computing_Professional_Registration_System.BusinessLogic.Applicat
                                             //jobExp.CompanyId = model.CompanyId;
 
 
+                                            experience.FYPName = null;
                                             experience.Designation = model.Designation;
                                             experience.ContactNo = model.ContactNo;
 
@@ -837,9 +887,6 @@ namespace CPRS_Computing_Professional_Registration_System.BusinessLogic.Applicat
                                             experience.MinSalary = model.MinSalary;
                                             experience.ExperienceInYear = model.Experience;
                                             experience.ContractTypeId = model.EmploymentTypeId;
-
-
-                                            db.JobExperience.Add(experience);
                                         }
                                         else
                                         {
@@ -858,18 +905,21 @@ namespace CPRS_Computing_Professional_Registration_System.BusinessLogic.Applicat
                                             return new JsonReturnDTO { icon = JsonIconEnum.error.ToString(), message = "FYP Field Not Empty", title = "Error" };
                                         }
 
-                                        experienceData.Status = (short)StatusEnum.InActive;
-                                        db.Entry(experienceData).State = EntityState.Modified;
+                                        JobExperience jobExperience = experienceData;
 
-                                        JobExperience jobExperience = new JobExperience();
-
-                                        jobExperience.CompanyId = 26;
+                                        jobExperience.CompanyId = null;
                                         jobExperience.PersonId = person.Id;
                                         jobExperience.Status = (short)StatusEnum.Active;
-                                        jobExperience.FYPName = model.FYPProjectName;
+                                        jobExperience.FYPName = model.FYPProjectName.Trim();
                                         jobExperience.Designation = "UnEmployed";
-
-                                        db.JobExperience.Add(jobExperience);
+                                        jobExperience.OtherCompanyName = null;
+                                        jobExperience.ContactNo = null;
+                                        jobExperience.StartDate = null;
+                                        jobExperience.Enddate = null;
+                                        jobExperience.MinSalary = null;
+                                        jobExperience.MaxSalary = null;
+                                        jobExperience.ExperienceInYear = null;
+                                        jobExperience.ContractTypeId = null;
 
 
 
@@ -898,7 +948,7 @@ namespace CPRS_Computing_Professional_Registration_System.BusinessLogic.Applicat
 
                                         //experienceData.Status = (short)StatusEnum.Active;
                                     }
-
+                                    db.JobExperience.Add(experienceData);
 
                                 }
 
@@ -1962,6 +2012,36 @@ namespace CPRS_Computing_Professional_Registration_System.BusinessLogic.Applicat
 
 
         // Employment Info
+
+        public EmploymentDTO GetCgEmploymentInformation(string userId)
+        {
+            using var db = new CPRS_DatabaseContext();
+            var saved = db.JobExperience
+                .AsNoTracking()
+                .Where(experience => experience.Person.LoginId == userId &&
+                    experience.Status == (short)StatusEnum.Active)
+                .OrderByDescending(experience => experience.Id)
+                .Select(experience => new EmploymentDTO
+                {
+                    CompanyId = experience.CompanyId ?? 0,
+                    CompanyName = experience.Company == null ? null : experience.Company.Name,
+                    OtherCompanyName = experience.OtherCompanyName,
+                    FYPProjectName = experience.FYPName,
+                    EmploymentTypeId = experience.ContractTypeId ?? 0,
+                    Designation = experience.Designation,
+                    ContactNo = experience.ContactNo,
+                    MaxSalary = experience.MaxSalary ?? 0,
+                    MinSalary = experience.MinSalary ?? 0,
+                    joiningDate = experience.StartDate,
+                    leavingDate = experience.Enddate,
+                    Experience = experience.ExperienceInYear ?? 0,
+                    IsEmployed = experience.FYPName == null,
+                    IsDone = true
+                })
+                .FirstOrDefault();
+
+            return saved ?? new EmploymentDTO { IsDone = false };
+        }
 
         public ReviewApplicationDTO GetEmploymentInfo(string userId)
         {

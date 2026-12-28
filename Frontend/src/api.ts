@@ -157,6 +157,42 @@ export type ApplyForCGPayload = {
     CompletionYear: number
 }
 
+export type CgEmploymentCompany = AddressLookupOption
+
+export type CgEmploymentInformationReadModel = {
+    companyId: number
+    companyName: string | null
+    otherCompanyName: string | null
+    fypProjectName: string | null
+    employmentTypeId: number
+    designation: string | null
+    contactNo: string | null
+    maxSalary: number
+    minSalary: number
+    joiningDate: string | null
+    leavingDate: string | null
+    experience: number
+    isEmployed: boolean | null
+    isDone: boolean
+}
+
+export type CgEmploymentInformationPayload = {
+    CompanyId: number
+    CompanyName: string | null
+    OtherCompanyName: string | null
+    FYPProjectName: string | null
+    EmploymentTypeId: number
+    Designation: string | null
+    ContactNo: string | null
+    MaxSalary: number
+    MinSalary: number
+    joiningDate: string | null
+    leavingDate: string | null
+    Experience: number
+    IsEmployed: boolean
+    IsDone: boolean
+}
+
 export type MailingInfoReadModel = {
     address: string | null
     cityID: number
@@ -283,6 +319,15 @@ export const getCgGraduateInformation = () =>
 
 export const saveCgGraduateInformation = (payload: CgGraduateInformationPayload) =>
     request<{ icon: string; message: string; title: string }>('/api/computing-graduate/graduate-information', payload)
+
+export const getCgEmploymentCompanies = () =>
+    request<CgEmploymentCompany[]>('/api/computing-graduate/lookups/companies')
+
+export const getCgEmploymentInformation = () =>
+    request<CgEmploymentInformationReadModel>('/api/computing-graduate/employment-information')
+
+export const saveCgEmploymentInformation = (payload: CgEmploymentInformationPayload) =>
+    request<{ icon: string; message: string; title: string }>('/api/computing-graduate/employment-information', payload)
 
 export const getDegreeAwardingInstitutes = () =>
     request<AddressLookupOption[]>('/api/computing-graduate/lookups/degree-awarding-institutes')

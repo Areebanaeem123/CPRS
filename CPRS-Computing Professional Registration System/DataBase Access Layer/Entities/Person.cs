@@ -33,7 +33,9 @@ namespace CPRS_Data_Access_Layer.Models
         public short? Religion { get; set; }
         public bool? Islocked { get; set; }
         public short? Status { get; set; }
-        public string LoginId { get; set; }
+#nullable enable
+        public string? LoginId { get; set; }
+#nullable disable
         public bool? IsPakistani { get; set; }
         public bool? IsDone { get; set; }
 

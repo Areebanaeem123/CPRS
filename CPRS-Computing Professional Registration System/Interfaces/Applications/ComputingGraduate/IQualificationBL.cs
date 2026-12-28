@@ -19,6 +19,7 @@ namespace CPRS_Computing_Professional_Registration_System.Interfaces.Application
         JsonReturnDTO SaveInterInfor(string UserId, SaveInterInfoDTO model);
         GraduationInformationDTO GetGraduateInfo(string userId);
         JsonReturnDTO SaveGraduateInfo(string userId, SaveGraduationInfoDTO model);
+        EmploymentDTO GetCgEmploymentInformation(string userId);
 
         JsonReturnDTO SaveEmploymentInfo(string UserId, EmploymentDTO model);
         JsonReturnDTO SaveNewEmployment(string UserId, AddNewEmpDTO model);

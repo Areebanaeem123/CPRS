@@ -1,6 +1,7 @@
 using CPRS_Computing_Professional_Registration_System.Interfaces;
 using CPRS_Computing_Professional_Registration_System.Interfaces.Applications.ComputingGraduate;
 using CPRS_Computing_Professional_Registration_System.DTOs.Applications.ComputingGraduate;
+using DTO.Membership;
 using DTO.Basic_Information;
 using DTO.DocumentUpload;
 using DTO.Qualification;
@@ -152,6 +153,40 @@ public sealed class ComputingGraduateController(
             return BadRequest(new { message = "Graduate information is required." });
 
         var result = qualificationBL.SaveGraduateInfo(userId, request);
+        return result.icon == JsonIconEnum.error.ToString()
+            ? BadRequest(new { message = result.message })
+            : Ok(result);
+    }
+
+    [HttpGet("lookups/companies")]
+    public IActionResult GetEmploymentCompanies()
+    {
+        if (string.IsNullOrWhiteSpace(currentUser.UserId))
+            return Unauthorized();
+
+        return Ok(programBL.GetCompanyName().Where(company => company.Id != 1000));
+    }
+
+    [HttpGet("employment-information")]
+    public IActionResult GetEmploymentInformation()
+    {
+        var userId = currentUser.UserId;
+        if (string.IsNullOrWhiteSpace(userId))
+            return Unauthorized();
+
+        return Ok(qualificationBL.GetCgEmploymentInformation(userId));
+    }
+
+    [HttpPost("employment-information")]
+    public IActionResult SaveEmploymentInformation([FromBody] EmploymentDTO? request)
+    {
+        var userId = currentUser.UserId;
+        if (string.IsNullOrWhiteSpace(userId))
+            return Unauthorized();
+        if (request is null)
+            return BadRequest(new { message = "Employment information is required." });
+
+        var result = qualificationBL.SaveEmploymentInfo(userId, request);
         return result.icon == JsonIconEnum.error.ToString()
             ? BadRequest(new { message = result.message })
             : Ok(result);

@@ -412,17 +412,24 @@ namespace CPRS_Data_Access_Layer.Models
 
             modelBuilder.Entity<JobExperience>(entity =>
             {
-                entity.Property(e => e.Designation)
-                    .IsRequired()
-                    .IsUnicode(false);
-
-                entity.Property(e => e.Enddate).HasColumnType("date");
-
-                entity.Property(e => e.StartDate).HasColumnType("date");
+                entity.Property(e => e.FYPName).IsRequired(false);
+                entity.Property(e => e.CompanyId).IsRequired(false);
+                entity.Property(e => e.OtherCompanyName).IsRequired(false);
+                entity.Property(e => e.Designation).IsRequired(false).IsUnicode(false);
+                entity.Property(e => e.ContractTypeId).IsRequired(false);
+                entity.Property(e => e.ContactNo).IsRequired(false);
+                entity.Property(e => e.MinSalary).IsRequired(false);
+                entity.Property(e => e.MaxSalary).IsRequired(false);
+                entity.Property(e => e.ExperienceInYear).IsRequired(false);
+                entity.Property(e => e.StartDate).IsRequired(false).HasColumnType("date");
+                entity.Property(e => e.Enddate).IsRequired(false).HasColumnType("date");
+                entity.Property(e => e.Status).IsRequired(false);
+                entity.Property(e => e.IsLocked).IsRequired(false);
 
                 entity.HasOne(d => d.Company)
                     .WithMany(p => p.JobExperience)
                     .HasForeignKey(d => d.CompanyId)
+                    .IsRequired(false)
                     .OnDelete(DeleteBehavior.ClientSetNull)
                     .HasConstraintName("FK_JobExperience_CompanyName");
 
@@ -566,7 +573,7 @@ namespace CPRS_Data_Access_Layer.Models
 
                 entity.Property(e => e.Email).IsRequired();
 
-                entity.Property(e => e.LoginId).HasMaxLength(128);
+                entity.Property(e => e.LoginId).IsRequired(false).HasMaxLength(128);
 
                 entity.Property(e => e.Name).IsRequired();
 

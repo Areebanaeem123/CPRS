@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { ArrowLeft, ArrowRight, Check, FileUp, PencilLine, ShieldCheck } from 'lucide-react'
 import {
     getCgEducationLookups,
+    getCgEmploymentCompanies,
+    getCgEmploymentInformation,
     getCgGraduateInformation,
     getDegreeAwardingInstitutes,
     getDomicileInformation,
@@ -12,6 +14,7 @@ import {
     getMailingInformation,
     getMailingProvinces,
     getMatricInformation,
+    saveCgEmploymentInformation,
     saveCgGraduateInformation,
     saveDomicileInformation,
     saveIdentityDocuments,
@@ -184,9 +187,13 @@ const cpApplicationSteps: SubStep[] = [
     ...subSteps.slice(7),
 ]
 
+const employmentTypeIds: Record<string, number> = { 'Full-time': 1, 'Part-time': 2, Temporary: 3 }
+const employmentTypeNames: Record<number, string> = { 1: 'Full-time', 2: 'Part-time', 3: 'Temporary' }
+
 const employedFields: FieldDef[] = [
-    { key: 'empEmployer', label: 'Employer name', wide: true },
-    { key: 'empYears', label: 'Experience (years)', type: 'number', step: '0.5' },
+    { key: 'empCompanyId', label: 'Employer name', type: 'select', wide: true },
+    { key: 'empOtherEmployer', label: 'Other employer name', when: (draft) => draft.empCompanyId === '1000' },
+    { key: 'empYears', label: 'Experience (years)', type: 'number', min: 0.5, step: '0.5' },
     { key: 'empDesignation', label: 'Designation' },
     { key: 'empType', label: 'Employment type', type: 'select', options: ['Full-time', 'Part-time', 'Temporary'] },
     { key: 'empContact', label: 'Contact number', type: 'tel', placeholder: '+92 300 0000000' },
@@ -229,7 +236,9 @@ function visibleFields(step: SubStep, draft: Draft, membership: string) {
                 ? { ...field, min: associateExperienceMinimumYears, label: `Experience (years, minimum ${associateExperienceMinimumYears})` }
                 : field)
         }
-        return draft.employed === 'yes' ? employedFields : draft.employed === 'no' ? unemployedFields : []
+        return draft.employed === 'yes'
+            ? employedFields.filter((field) => !field.when || field.when(draft))
+            : draft.employed === 'no' ? unemployedFields : []
     }
     if (step.id === 'undergrad' && membership === 'Computing Associate') {
         return step.fields.map((field) => ({ ...field, optional: true }))
@@ -264,7 +273,7 @@ function visibleFields(step: SubStep, draft: Draft, membership: string) {
 }
 
 const displayValue = (field: FieldDef, draft: Draft) => {
-    const value = (field.compute ? field.compute(draft) : draft[field.key]) || ''
+    const value = (field.compute ? field.compute(draft) : field.key === 'empCompanyId' ? draft.empEmployer : draft[field.key]) || ''
     return value.startsWith('data:image/') ? 'Uploaded' : value || '—'
 }
 
@@ -278,8 +287,10 @@ export function MembershipApplication({ membership, draft, readOnly = false, onC
     const [isLoadingMailingOptions, setIsLoadingMailingOptions] = useState(false)
     const [isLoadingDocuments, setIsLoadingDocuments] = useState(false)
     const [isLoadingEducation, setIsLoadingEducation] = useState(false)
+    const [isLoadingEmployment, setIsLoadingEmployment] = useState(false)
     const [isLoadingGraduate, setIsLoadingGraduate] = useState(false)
     const [degreeAwardingOptions, setDegreeAwardingOptions] = useState<AddressOption[]>([])
+    const [companyOptions, setCompanyOptions] = useState<AddressOption[]>([])
     const [boardOptions, setBoardOptions] = useState<AddressOption[]>([])
     const [matricProgramOptions, setMatricProgramOptions] = useState<AddressOption[]>([])
     const [intermediateProgramOptions, setIntermediateProgramOptions] = useState<AddressOption[]>([])
@@ -427,6 +438,47 @@ export function MembershipApplication({ membership, draft, readOnly = false, onC
         return () => {
             active = false
             setIsLoadingEducation(false)
+        }
+    }, [membership, step.id])
+
+    useEffect(() => {
+        if (membership !== 'Computing Graduate' || step.id !== 'experience') return
+        let active = true
+        setIsLoadingEmployment(true)
+        setFormError('')
+
+        Promise.all([getCgEmploymentInformation(), getCgEmploymentCompanies()])
+            .then(([saved, companies]) => {
+                if (!active) return
+                setCompanyOptions([...companies, { id: 1000, name: 'Other' }])
+                if (!saved.isDone) return
+                onChangeRef.current({
+                    ...draftRef.current,
+                    employed: saved.isEmployed === true ? 'yes' : 'no',
+                    empCompanyId: saved.otherCompanyName ? '1000' : saved.companyId > 0 ? String(saved.companyId) : '',
+                    empEmployer: saved.otherCompanyName ? 'Other' : saved.companyName ?? '',
+                    empOtherEmployer: saved.otherCompanyName ?? '',
+                    empYears: saved.experience ? String(saved.experience) : '',
+                    empDesignation: saved.designation ?? '',
+                    empType: employmentTypeNames[saved.employmentTypeId] ?? '',
+                    empContact: saved.contactNo ?? '',
+                    empMinSalary: saved.minSalary ? String(saved.minSalary) : '',
+                    empMaxSalary: saved.maxSalary ? String(saved.maxSalary) : '',
+                    empJoining: saved.joiningDate?.slice(0, 10) ?? '',
+                    empLeaving: saved.leavingDate?.slice(0, 10) ?? '',
+                    fypTitle: saved.fypProjectName ?? '',
+                })
+            })
+            .catch((error: unknown) => {
+                if (active) setFormError(error instanceof Error ? error.message : 'Unable to load employment information.')
+            })
+            .finally(() => {
+                if (active) setIsLoadingEmployment(false)
+            })
+
+        return () => {
+            active = false
+            setIsLoadingEmployment(false)
         }
     }, [membership, step.id])
 
@@ -670,6 +722,15 @@ export function MembershipApplication({ membership, draft, readOnly = false, onC
                 return next
             })
         }
+        if (key === 'empCompanyId') {
+            const selectedCompany = companyOptions.find((company) => String(company.id) === value)
+            onChange({
+                ...draft,
+                empCompanyId: value,
+                empEmployer: selectedCompany?.name ?? '',
+            })
+            return
+        }
         onChange({
             ...draft,
             [key]: value,
@@ -771,7 +832,7 @@ export function MembershipApplication({ membership, draft, readOnly = false, onC
 
     const handleContinue = async (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault()
-        if (isLoadingBasicInfo || isLoadingMailingInfo || isLoadingMailingOptions || isLoadingDomicile || isLoadingDocuments || isLoadingEducation || isLoadingGraduate) return
+        if (isLoadingBasicInfo || isLoadingMailingInfo || isLoadingMailingOptions || isLoadingDomicile || isLoadingDocuments || isLoadingEducation || isLoadingEmployment || isLoadingGraduate) return
         if (step.id === 'review') {
             const error = validateApplication()
             if (error) {
@@ -853,6 +914,35 @@ export function MembershipApplication({ membership, draft, readOnly = false, onC
                 await saveGraduateInformation()
             } catch (saveError) {
                 setFormError(saveError instanceof Error ? saveError.message : 'Unable to save graduate information.')
+                return
+            } finally {
+                setIsSaving(false)
+            }
+        }
+        if (step.id === 'experience' && membership === 'Computing Graduate') {
+            setIsSaving(true)
+            setFormError('')
+            try {
+                const isEmployed = draft.employed === 'yes'
+                const employmentTypeId = employmentTypeIds[draft.empType] ?? 0
+                await saveCgEmploymentInformation({
+                    CompanyId: isEmployed ? Number(draft.empCompanyId) : 26,
+                    CompanyName: null,
+                    OtherCompanyName: isEmployed && draft.empCompanyId === '1000' ? draft.empOtherEmployer.trim() || null : null,
+                    FYPProjectName: isEmployed ? null : draft.fypTitle.trim() || null,
+                    EmploymentTypeId: isEmployed ? employmentTypeId : 0,
+                    Designation: isEmployed ? draft.empDesignation.trim() || null : null,
+                    ContactNo: isEmployed ? draft.empContact.trim() || null : null,
+                    MaxSalary: isEmployed ? Number(draft.empMaxSalary) : 0,
+                    MinSalary: isEmployed ? Number(draft.empMinSalary) : 0,
+                    joiningDate: isEmployed ? draft.empJoining || null : null,
+                    leavingDate: isEmployed ? draft.empLeaving || null : null,
+                    Experience: isEmployed ? Number(draft.empYears) : 0,
+                    IsEmployed: isEmployed,
+                    IsDone: true,
+                })
+            } catch (saveError) {
+                setFormError(saveError instanceof Error ? saveError.message : 'Unable to save employment information.')
                 return
             } finally {
                 setIsSaving(false)
@@ -998,7 +1088,7 @@ export function MembershipApplication({ membership, draft, readOnly = false, onC
                                     (step.id === 'undergrad' && ['ugTranscript1', 'ugTranscript2', 'ugDegree'].includes(field.key))
                                 ) ? 500 * 1024 : undefined
                                 const graduateLocked = step.id === 'undergrad' && membership === 'Computing Graduate' && (isLoadingGraduate || draft.ugLocked === 'true')
-                                return <WizardField key={field.key} field={field} draft={draft} locked={locked || graduateLocked || pakistaniNationalityLocked || mailingFieldLocked || (step.id === 'permanent' && draft.domicileLocked === 'true')} options={mailingOptions ?? educationOptions} maxFileSize={maxFileSize} onChange={(value) => field.key === 'mailingProvince' && step.id === 'mailing' ? setMailingProvince(value) : field.key === 'permanentProvince' ? setDomicileProvince(value) : set(field.key, value)} />
+                                return <WizardField key={field.key} field={field} draft={draft} locked={locked || graduateLocked || pakistaniNationalityLocked || mailingFieldLocked || (step.id === 'permanent' && draft.domicileLocked === 'true')} options={field.key === 'empCompanyId' ? companyOptions : mailingOptions ?? educationOptions} maxFileSize={maxFileSize} onChange={(value) => field.key === 'mailingProvince' && step.id === 'mailing' ? setMailingProvince(value) : field.key === 'permanentProvince' ? setDomicileProvince(value) : set(field.key, value)} />
                             })}
                         </div>
                     )
@@ -1009,6 +1099,7 @@ export function MembershipApplication({ membership, draft, readOnly = false, onC
                 {isLoadingDomicile && <p className="wizard-save-note" role="status">Loading saved domicile address…</p>}
                 {isLoadingDocuments && <p className="wizard-save-note" role="status">Loading saved identity documents…</p>}
                 {isLoadingEducation && <p className="wizard-save-note" role="status">Loading saved education information…</p>}
+                {isLoadingEmployment && <p className="wizard-save-note" role="status">Loading saved employment information…</p>}
                 {isLoadingGraduate && <p className="wizard-save-note" role="status">Loading saved Bachelor information…</p>}
                 {draft.ugLocked === 'true' && step.id === 'undergrad' && <p className="wizard-save-note" role="status">Your graduate qualification is locked and cannot be changed.</p>}
                 {isLoadingMailingOptions && <p className="wizard-save-note" role="status">Loading districts and cities…</p>}
@@ -1025,7 +1116,7 @@ export function MembershipApplication({ membership, draft, readOnly = false, onC
                 <div className="wizard-actions">
                     {index === 0 ? <button type="button" className="button-secondary" onClick={onCancel}>Cancel</button> : <button type="button" className="button-secondary" onClick={() => goTo(index - 1)}><ArrowLeft size={15} /> Back</button>}
                     <span className="wizard-save-note"><ShieldCheck size={14} /> Draft kept in this preview session</span>
-                    <button type="submit" className="button-primary" disabled={isSaving || isLoadingBasicInfo || isLoadingMailingInfo || isLoadingMailingOptions || isLoadingDomicile || isLoadingDocuments || isLoadingEducation || isLoadingGraduate}>{isLoadingBasicInfo || isLoadingMailingInfo || isLoadingMailingOptions || isLoadingDomicile || isLoadingDocuments || isLoadingEducation || isLoadingGraduate ? 'Loading…' : isSaving ? 'Saving…' : step.id === 'review' ? <>Submit application <Check size={15} /></> : <>Save & continue <ArrowRight size={15} /></>}</button>
+                    <button type="submit" className="button-primary" disabled={isSaving || isLoadingBasicInfo || isLoadingMailingInfo || isLoadingMailingOptions || isLoadingDomicile || isLoadingDocuments || isLoadingEducation || isLoadingEmployment || isLoadingGraduate}>{isLoadingBasicInfo || isLoadingMailingInfo || isLoadingMailingOptions || isLoadingDomicile || isLoadingDocuments || isLoadingEducation || isLoadingEmployment || isLoadingGraduate ? 'Loading…' : isSaving ? 'Saving…' : step.id === 'review' ? <>Submit application <Check size={15} /></> : <>Save & continue <ArrowRight size={15} /></>}</button>
                 </div>
             </form>
         </div>
