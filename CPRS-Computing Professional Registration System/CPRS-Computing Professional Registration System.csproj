@@ -8,17 +8,27 @@
     <UserSecretsId>8ed01bc4-af1b-4d08-9e5a-af78f34d647a</UserSecretsId>
     <DockerDefaultTargetOS>Linux</DockerDefaultTargetOS>
   </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="BusinessLogic\NewFolder\**" />
+    <Content Remove="BusinessLogic\NewFolder\**" />
+    <EmbeddedResource Remove="BusinessLogic\NewFolder\**" />
+    <None Remove="BusinessLogic\NewFolder\**" />
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Dapper" Version="2.1.66" />
     <PackageReference Include="Microsoft.AspNetCore.Identity" Version="2.3.1" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.16" />
     <PackageReference Include="Microsoft.Data.SqlClient" Version="6.1.8" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Proxies" Version="10.0.16" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.16" />
     <PackageReference Include="Microsoft.Extensions.Caching.StackExchangeRedis" Version="11.0.1" />
     <PackageReference Include="Microsoft.VisualStudio.Azure.Containers.Tools.Targets" Version="1.24.2-preview.1" />
   </ItemGroup>
 
   <ItemGroup>
+    <Folder Include="BusinessLogic\Applications\ComputingAssociate\" />
+    <Folder Include="DTOs\Applications\ComputingAssociate\" />
     <Folder Include="Models\" />
   </ItemGroup>
 

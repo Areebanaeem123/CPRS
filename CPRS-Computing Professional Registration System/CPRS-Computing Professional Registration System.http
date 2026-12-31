@@ -4,3 +4,44 @@ GET {{CPRS_Computing_Professional_Registration_System_HostAddress}}/weatherforec
 Accept: application/json
 
 ###
+###
+POST https://localhost:7000/api/computing-graduate/basic-information
+Content-Type: application/json
+X-User-Id: 00000000-0000-0000-0000-000000000000
+
+{
+  "applicantName": "Test",
+  "fatherName": "Test Father",
+  "motherName": "Test Mother",
+  "cnic": "0000000000000",
+  "dob": "2000-01-01T00:00:00",
+  "email": "test@example.com",
+  "nationalityID": "1",
+  "phoneNumber": "03000000000",
+  "religionID": 1,
+  "genderID": 2
+}
+###
+POST https://localhost:7000/api/computing-graduate/mailing-information
+Content-Type: application/json
+
+{
+  "address": "Test Mailing Address",
+  "cityID": 0,
+  "districtID": 0,
+  "provinceID": 0,
+  "countryID": 0,
+  "isPakistani": true
+}
+###
+POST https://localhost:7000/api/computing-graduate/domicile-address
+Content-Type: application/json
+
+{
+  "permanentAddress": "Test Permanent Address",
+  "cityID": 0,
+  "districtID": 0,
+  "domicileProvinceID": 0,
+  "countryID": 0,
+  "isPakistani": true
+}

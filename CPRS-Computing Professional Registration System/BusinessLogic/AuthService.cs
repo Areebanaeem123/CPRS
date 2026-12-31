@@ -4,6 +4,7 @@ using CPRS_Computing_Professional_Registration_System.DataBase_Access_Layer;
 using CPRS_Computing_Professional_Registration_System.DTOs.Auth;
 using CPRS_Computing_Professional_Registration_System.Extensions;
 using CPRS_Computing_Professional_Registration_System.Interfaces;
+using CPRS_Data_Access_Layer.Models;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Session;
@@ -57,7 +58,20 @@ public sealed class AuthService(
         };
 
         user.PasswordHash = passwordHasher.HashPassword(user, request.Password);
-        await repository.CreateUserAsync(user, cancellationToken);
+        var person = new Person
+        {
+            Name = fullName,
+            FatherName = request.FatherName.Trim(),
+            Cnic = request.IsPakistani ? request.Cnic?.Trim() : null,
+            PassportNumber = request.IsPakistani ? null : request.PassportNumber?.Trim(),
+            Dob = DateTime.MinValue,
+            Email = email,
+            Nationality = request.NationalityId?.ToString(),
+            PhoneNumber = request.MobileNumber.Trim(),
+            IsPakistani = request.IsPakistani,
+            LoginId = user.Id
+        };
+        await repository.CreateUserAsync(user, person, cancellationToken);
 
         var callbackUrl = BuildConfirmEmailUrl(user.Id, confirmationToken);
         await SendConfirmationEmailAsync(email, callbackUrl, cancellationToken);
