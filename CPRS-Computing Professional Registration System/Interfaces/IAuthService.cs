@@ -12,4 +12,6 @@ public interface IAuthService
     Task<AuthResult> ResendVerificationAsync(ResendVerificationRequest request, CancellationToken cancellationToken);
     Task<AuthResult> ForgotPasswordAsync(ForgotPasswordRequest request, CancellationToken cancellationToken);
     Task<AuthResult> ResetPasswordAsync(ResetPasswordRequest request, CancellationToken cancellationToken);
+    Task<AuthResponse?> GetCurrentUserAsync(CancellationToken cancellationToken);
+    Task LogoutAsync();
 }

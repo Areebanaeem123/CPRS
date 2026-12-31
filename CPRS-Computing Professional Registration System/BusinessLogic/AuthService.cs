@@ -4,7 +4,12 @@ using CPRS_Computing_Professional_Registration_System.DataBase_Access_Layer;
 using CPRS_Computing_Professional_Registration_System.DTOs.Auth;
 using CPRS_Computing_Professional_Registration_System.Extensions;
 using CPRS_Computing_Professional_Registration_System.Interfaces;
+using CPRS_Data_Access_Layer.Models;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Session;
+using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Extensions.Caching.Distributed;
 
 namespace CPRS_Computing_Professional_Registration_System.BusinessLogic;
 
@@ -16,9 +21,14 @@ public sealed class AuthService(
     IHttpContextAccessor httpContextAccessor,
     IWebHostEnvironment environment,
     IConfiguration configuration,
+    IDataProtectionProvider dataProtectionProvider,
+    IDistributedCache distributedCache,
     ILogger<AuthService> logger) : IAuthService
 {
     private const int ConfirmationTokenLifetimeHours = 3;
+    private const string SessionUserIdKey = "CPRS.UserId";
+    private const string SessionAppSubmittedKey = "app";
+    private const string SessionCookieName = ".CPRS.Session";
     public const string EmailNotVerifiedCode = "EMAIL_NOT_VERIFIED";
 
     public async Task<AuthResult> RegisterAsync(RegisterRequest request, CancellationToken cancellationToken)
@@ -48,7 +58,20 @@ public sealed class AuthService(
         };
 
         user.PasswordHash = passwordHasher.HashPassword(user, request.Password);
-        await repository.CreateUserAsync(user, cancellationToken);
+        var person = new Person
+        {
+            Name = fullName,
+            FatherName = request.FatherName.Trim(),
+            Cnic = request.IsPakistani ? request.Cnic?.Trim() : null,
+            PassportNumber = request.IsPakistani ? null : request.PassportNumber?.Trim(),
+            Dob = DateTime.MinValue,
+            Email = email,
+            Nationality = request.NationalityId?.ToString(),
+            PhoneNumber = request.MobileNumber.Trim(),
+            IsPakistani = request.IsPakistani,
+            LoginId = user.Id
+        };
+        await repository.CreateUserAsync(user, person, cancellationToken);
 
         var callbackUrl = BuildConfirmEmailUrl(user.Id, confirmationToken);
         await SendConfirmationEmailAsync(email, callbackUrl, cancellationToken);
@@ -84,6 +107,13 @@ public sealed class AuthService(
         }
 
         await repository.UpdateLastLoginAsync(user.Id, DateTime.UtcNow, cancellationToken);
+
+        var session = httpContextAccessor.HttpContext?.Session;
+        if (session is not null)
+        {
+            session.SetString(SessionUserIdKey, user.Id);
+            session.SetString(SessionAppSubmittedKey, "false");
+        }
 
         return new AuthResult(true, "Signed in successfully.",
             new AuthResponse(
@@ -232,6 +262,56 @@ public sealed class AuthService(
             : (configuration["Backend:BaseUrl"] ?? "http://localhost:5185").TrimEnd('/');
 
         return $"{baseUrl}/api/auth/confirm-email?userId={Uri.EscapeDataString(userId)}&code={Uri.EscapeDataString(token)}";
+    }
+
+    public async Task<AuthResponse?> GetCurrentUserAsync(CancellationToken cancellationToken)
+    {
+        var session = httpContextAccessor.HttpContext?.Session;
+        var userId = session?.GetString(SessionUserIdKey);
+        if (string.IsNullOrWhiteSpace(userId)) return null;
+
+        var user = await repository.FindByIdAsync(userId, cancellationToken);
+        if (user is null || !user.EmailConfirmed) return null;
+
+        return new AuthResponse(
+            ResolveDisplayName(user),
+            user.Email,
+            user.PhoneNumber ?? string.Empty,
+            "Signed in successfully.");
+    }
+
+    public async Task LogoutAsync()
+    {
+        var httpContext = httpContextAccessor.HttpContext;
+        if (httpContext is null) return;
+
+        // Remove the session entry from Redis/Memurai immediately.
+        if (httpContext.Request.Cookies.TryGetValue(SessionCookieName, out var cookieValue) &&
+            !string.IsNullOrWhiteSpace(cookieValue))
+        {
+            try
+            {
+                var protector = dataProtectionProvider.CreateProtector(nameof(SessionMiddleware));
+                var protectedData = WebEncoders.Base64UrlDecode(cookieValue);
+                var userData = protector.Unprotect(protectedData);
+                var cacheKey = Encoding.UTF8.GetString(userData);
+                await distributedCache.RemoveAsync(cacheKey);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Could not remove the session entry from Redis during logout.");
+            }
+        }
+
+        // Expire the session cookie in the browser.
+        httpContext.Response.Cookies.Delete(SessionCookieName, new CookieOptions
+        {
+            HttpOnly = true,
+            IsEssential = true,
+            SameSite = SameSiteMode.Lax,
+            Secure = httpContext.Request.IsHttps,
+            Path = "/"
+        });
     }
 
     private static string ResolveDisplayName(ApplicationUser user)

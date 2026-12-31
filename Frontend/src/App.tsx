@@ -1,9 +1,9 @@
 'use client'
 
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { MembershipApplication, type Draft } from './MembershipApplication'
 import { EligibilityDialog } from './EligibilityDialog'
-import { forgotPassword, login, register, resetPassword, type AuthUser } from './api'
+import { applyForCG, forgotPassword, getBasicInformation as getBasicInformationApi, getCgApplicationCardState, getCgApplicationExists, getCgOverviewTimeline, getMailingCities, getMailingDistricts, getMailingInformation as getMailingInformationApi, getMailingProvinces, getCurrentUser, login, logout, register, resetPassword, saveBasicInformation as saveBasicInformationApi, saveMailingInformation as saveMailingInformationApi, type AddressLookupOption, type AuthUser, type BasicInfoPayload, type CgApplicationCardState, type CgOverviewTimeline as CgOverviewTimelineData, type MailingInfoPayload } from './api'
 import {
   ArrowLeft,
   ArrowRight,
@@ -11,6 +11,7 @@ import {
   Bell,
   Check,
   CheckCircle2,
+  Download,
   ChevronDown,
   ChevronRight,
   CircleHelp,
@@ -62,7 +63,41 @@ const membershipOptions: { name: Membership; short: string; description: string 
   { name: 'Computing Associate', short: 'CA', description: 'For computing associates and industry contributors.' },
 ]
 
-const twoDigits = (value: number) => String(value).padStart(2, '0')
+const cgOverviewTimelineStages = [
+  { id: 1, name: 'Account Activation' },
+  { id: 2, name: 'Email Verification' },
+  { id: 3, name: 'Application Submission' },
+  { id: 4, name: 'Application Verification' },
+  { id: 5, name: 'Fee Challan Submission' },
+  { id: 6, name: 'Fee Verification' },
+  { id: 7, name: 'NCEAC No Allotment' },
+]
+
+type CgTimelineState = 'complete' | 'pending' | 'rejected' | 'disabled'
+
+const cgTimelineStageState = (stageId: number, timeline: CgOverviewTimelineData): CgTimelineState => {
+  const applicationStatus = timeline.applicationStatus ?? 0
+  let completedThrough = Math.max(0, Math.min(7, applicationStatus))
+  let rejectedStage = 0
+
+  if (timeline.verificationStatus === 3 && applicationStatus >= 3) {
+    completedThrough = 3
+    rejectedStage = 4
+  } else if (applicationStatus === 4) {
+    if (timeline.verificationStatus === 1) {
+      completedThrough = 4
+    } else {
+      completedThrough = 3
+    }
+  } else if (applicationStatus === 3 && timeline.verificationStatus === 1) {
+    completedThrough = 4
+  }
+
+  if (stageId <= completedThrough) return 'complete'
+  if (stageId === rejectedStage) return 'rejected'
+  if (rejectedStage === 0 && stageId === completedThrough + 1 && stageId <= 7) return 'pending'
+  return 'disabled'
+}
 
 const formatCnic = (value: string) => {
   const digits = value.replace(/\D/g, '').slice(0, 13)
@@ -274,6 +309,7 @@ const nationalities = [
 function App() {
   const [section, setSection] = useState<Section>('Overview')
   const [hasEnteredPortal, setHasEnteredPortal] = useState(false)
+  const [authReady, setAuthReady] = useState(false)
   const [currentUser, setCurrentUser] = useState<SignedInUser | null>(null)
   const [entryMode, setEntryMode] = useState<'login' | 'signup'>('login')
   const [applications, setApplications] = useState(initialApplications)
@@ -291,6 +327,10 @@ function App() {
   const [resetPasswordToken, setResetPasswordToken] = useState('')
   const [showDraftNotice, setShowDraftNotice] = useState(true)
   const [eligibilityMembership, setEligibilityMembership] = useState<'Computing Graduate' | 'Computing Professional' | 'Computing Associate' | null>(null)
+  const [cgCardState, setCgCardState] = useState<CgApplicationCardState | 'loading' | 'error'>('loading')
+  const [cgOverviewTimeline, setCgOverviewTimeline] = useState<CgOverviewTimelineData | null>(null)
+  const [cgOverviewTimelineError, setCgOverviewTimelineError] = useState('')
+  const [isViewingSubmittedCgApplication, setIsViewingSubmittedCgApplication] = useState(false)
   const activeApplication = applications.find((application) => application.id === activeApplicationId)
 
   useEffect(() => {
@@ -311,12 +351,31 @@ function App() {
     }
   }, [])
 
-  const stats = useMemo(() => ({
-    total: applications.length,
-    inProgress: applications.filter((item) => item.status !== 'Approved').length,
-    needsAction: applications.filter((item) => item.status === 'Payment required').length,
-    awarded: applications.filter((item) => item.status === 'Approved').length,
-  }), [applications])
+  useEffect(() => {
+    let active = true
+    getCurrentUser()
+      .then((user) => {
+        if (!active || !user) return
+        setCurrentUser({ name: user.name, email: user.email, phoneNumber: user.phoneNumber })
+        setProfileData((current) => ({
+          ...current,
+          fullName: user.name,
+          email: user.email,
+          phone: user.phoneNumber || current.phone || '',
+        }))
+        setHasEnteredPortal(true)
+      })
+      .catch((error: unknown) => {
+        if (active) setAuthError(errorMessage(error))
+      })
+      .finally(() => {
+        if (active) setAuthReady(true)
+      })
+
+    return () => {
+      active = false
+    }
+  }, [])
 
   const filteredMembershipOptions = useMemo(() => {
     const query = search.trim().toLowerCase()
@@ -331,8 +390,93 @@ function App() {
     setSearch('')
   }
 
+  useEffect(() => {
+    if (!hasEnteredPortal || section !== 'Overview') return
+    let active = true
+    setCgOverviewTimeline(null)
+    setCgOverviewTimelineError('')
+    getCgOverviewTimeline()
+      .then((timeline) => {
+        if (active) setCgOverviewTimeline(timeline)
+      })
+      .catch((error: unknown) => {
+        if (active) setCgOverviewTimelineError(errorMessage(error))
+      })
+    return () => { active = false }
+  }, [hasEnteredPortal, section])
+
+  useEffect(() => {
+    if (!hasEnteredPortal) return
+    let active = true
+    setCgCardState('loading')
+    getCgApplicationCardState()
+      .then(({ state }) => {
+        if (active) setCgCardState(state)
+      })
+      .catch((error: unknown) => {
+        if (!active) return
+        setCgCardState('error')
+        setNotice(errorMessage(error))
+      })
+    return () => { active = false }
+  }, [hasEnteredPortal])
+
+  const openSubmittedCgApplication = () => {
+    setActiveMembership('Computing Graduate')
+    setActiveApplicationId(null)
+    setIsViewingSubmittedCgApplication(true)
+    setNotice('')
+    navigate('My application', true)
+  }
+
+  const handleMembershipApply = async (membership: Membership) => {
+    if (membership === 'Computing Graduate') {
+      try {
+        setCgCardState('loading')
+        const { state } = await getCgApplicationCardState()
+        setCgCardState(state)
+        if (state === 'submitted') {
+          openSubmittedCgApplication()
+          return
+        }
+        if (state === 'started') {
+          applyFor(membership)
+          return
+        }
+        if (state === 'notApplied') {
+          setEligibilityMembership(membership)
+          return
+        }
+        if (applications.some((application) => application.membership === membership && application.draft)) {
+          applyFor(membership)
+          return
+        }
+        const { exists } = await getCgApplicationExists()
+        if (exists) {
+          applyFor(membership)
+          return
+        }
+      } catch (error) {
+        setCgCardState('error')
+        setNotice(errorMessage(error))
+        return
+      }
+    } else if (applications.some((application) => application.membership === membership && application.draft)) {
+      applyFor(membership)
+      return
+    }
+
+    if (membership === 'Computing Graduate' || membership === 'Computing Professional' || membership === 'Computing Associate') {
+      setEligibilityMembership(membership)
+      return
+    }
+
+    applyFor(membership)
+  }
+
   const applyFor = (membership: Membership) => {
     const submittedApplication = applications.find((application) => application.membership === membership && application.draft)
+    setIsViewingSubmittedCgApplication(false)
     setActiveMembership(membership)
     setActiveApplicationId(submittedApplication?.id ?? null)
     if (!submittedApplication) {
@@ -341,7 +485,10 @@ function App() {
         [membership]: {
           fullName: profileData.fullName ?? '',
           fatherName: profileData.fatherName ?? profileData.fatherOrSpouseName ?? '',
-          cnic: profileData.cnic || profileData.passport || '',
+          applicantType: profileData.passport ? 'Foreigner' : profileData.cnic ? 'Pakistani' : '',
+          cnic: profileData.cnic ?? '',
+          passport: profileData.passport ?? '',
+          dob: profileData.dob?.startsWith('0001-01-01') ? '' : profileData.dob ?? '',
           phone: profileData.phone ?? '',
           email: profileData.email ?? '',
           nationality: profileData.nationality ?? '',
@@ -358,8 +505,98 @@ function App() {
     setProfileData((current) => ({ ...current, ...next }))
   }
 
+  const loadCgBasicInformation = useCallback(async (): Promise<Draft> => {
+    const saved = await getBasicInformationApi()
+    const genderNames: Record<number, string> = { 1: 'Male', 2: 'Female', 3: 'Transgender' }
+    const religionNames: Record<number, string> = { 1: 'Islam', 2: 'Hinduism', 3: 'Christianity', 4: 'Other' }
+    const dob = saved.dob?.slice(0, 10) ?? ''
+    return {
+      fullName: saved.applicantName ?? '',
+      fatherName: saved.fatherName ?? '',
+      motherName: saved.motherName ?? '',
+      applicantType: saved.isPakistani === true ? 'Pakistani' : saved.isPakistani === false ? 'Foreigner' : '',
+      cnic: saved.cnic ?? '',
+      passport: saved.passportNumber ?? '',
+      dob: dob.startsWith('0001-01-01') ? '' : dob,
+      email: saved.email ?? '',
+      nationality: saved.isPakistani === true ? 'Pakistani' : saved.nationalityID ?? '',
+      phone: saved.phoneNumber ?? '',
+      gender: genderNames[saved.genderID ?? 0] ?? '',
+      religion: religionNames[saved.religionID ?? 0] ?? '',
+      applicantNameLocked: String(saved.applicantNameLocked),
+      cnicLocked: String(saved.cnicLocked),
+      passportNumberLocked: String(saved.passportNumberLocked),
+      emailLocked: String(saved.emailLocked),
+      applicantTypeLocked: String(saved.applicantTypeLocked),
+    }
+  }, [])
+
+  const saveCgBasicInformation = async (draft: Draft) => {
+    const genderIds: Record<string, number> = { Male: 1, Female: 2, Transgender: 3 }
+    const religionIds: Record<string, number> = { Islam: 1, Hinduism: 2, Christianity: 3, Other: 4 }
+    const payload: BasicInfoPayload = {
+      ApplicantName: draft.fullName.trim(),
+      FatherName: draft.fatherName.trim(),
+      MotherName: draft.motherName.trim(),
+      CNIC: draft.applicantType === 'Pakistani' ? draft.cnic.trim() : null,
+      PassportNumber: draft.applicantType === 'Foreigner' ? draft.passport.trim() : null,
+      DOB: draft.dob,
+      Email: draft.email.trim(),
+      NationalityID: draft.applicantType === 'Pakistani' ? 'Pakistani' : draft.nationality.trim(),
+      PhoneNumber: draft.phone.trim(),
+      IsPakistani: draft.applicantType === 'Pakistani' ? true : draft.applicantType === 'Foreigner' ? false : null,
+      ReligionID: religionIds[draft.religion] ?? 0,
+      GenderID: genderIds[draft.gender] ?? 0,
+    }
+    await saveBasicInformationApi(payload)
+  }
+
+  const loadCgMailingInformation = useCallback(async () => {
+    const [saved, provinces] = await Promise.all([
+      getMailingInformationApi(),
+      getMailingProvinces(),
+    ])
+    const [districts, cities]: [AddressLookupOption[], AddressLookupOption[]] = saved.provinceID > 0
+      ? await Promise.all([getMailingDistricts(saved.provinceID), getMailingCities(saved.provinceID)])
+      : [[], []]
+
+    return {
+      draft: {
+        mailingAddress: saved.address ?? '',
+        mailingProvince: saved.provinceID ? String(saved.provinceID) : '',
+        mailingDistrict: saved.districtID ? String(saved.districtID) : '',
+        mailingCity: saved.cityID ? String(saved.cityID) : '',
+        mailingCountryID: String(saved.countryID),
+        mailingLocked: String(saved.isLocked),
+      },
+      provinces,
+      districts,
+      cities,
+    }
+  }, [])
+
+  const loadCgMailingOptions = useCallback(async (provinceId: string) => {
+    const id = Number(provinceId)
+    if (!Number.isInteger(id) || id <= 0) return { districts: [], cities: [] }
+    const [districts, cities] = await Promise.all([getMailingDistricts(id), getMailingCities(id)])
+    return { districts, cities }
+  }, [])
+
+  const saveCgMailingInformation = async (draft: Draft) => {
+    const payload: MailingInfoPayload = {
+      Address: draft.mailingAddress.trim(),
+      CityID: Number(draft.mailingCity),
+      DistrictID: Number(draft.mailingDistrict),
+      ProvinceID: Number(draft.mailingProvince),
+      CountryID: Number(draft.mailingCountryID) || 0,
+      IsPakistani: draft.applicantType === 'Pakistani',
+    }
+    await saveMailingInformationApi(payload)
+  }
+
   const submitApplication = () => {
     if (!activeMembership) return
+    if (activeMembership === 'Computing Graduate') setCgCardState('submitted')
     const id = `CPC-2026-${String(Math.floor(Math.random() * 80000) + 10000)}`
     const submittedDraft = { ...(drafts[activeMembership] ?? {}) }
     setApplications((current) => [{ id, membership: activeMembership, submitted: 'Today', status: 'In review', step: 'Document verification', tone: 'teal', draft: submittedDraft }, ...current])
@@ -369,19 +606,30 @@ function App() {
     window.scrollTo({ top: 0 })
   }
 
-  const logOut = () => {
+  const logOut = async () => {
+    try {
+      await logout()
+    } catch {
+      // Clear the local session state even if the backend is unreachable.
+    }
     setHasEnteredPortal(false)
     setCurrentUser(null)
     setEntryMode('login')
     setSection('Overview')
     setActiveMembership(null)
     setActiveApplicationId(null)
+    setIsViewingSubmittedCgApplication(false)
+    setCgCardState('loading')
     setDrafts({})
     setProfileData({})
     setNotice('')
     setSearch('')
     setNotificationsOpen(false)
     setProfileMenuOpen(false)
+  }
+
+  if (!authReady) {
+    return <main className="entry-page"><p role="status">Checking your session…</p></main>
   }
 
   if (!hasEnteredPortal) {
@@ -406,11 +654,17 @@ function App() {
 
   return (
   <div className="portal-shell">
-  {eligibilityMembership && <EligibilityDialog membership={eligibilityMembership} onClose={() => setEligibilityMembership(null)} onAgree={(details) => {
+  {eligibilityMembership && <EligibilityDialog membership={eligibilityMembership} onClose={() => setEligibilityMembership(null)} onAgree={async (details) => {
     if (!eligibilityMembership) return
     const membership = eligibilityMembership
-    setEligibilityMembership(null)
     if (membership === 'Computing Graduate' && details) {
+      await applyForCG({
+        InstituteID: details.instituteId,
+        ProgramCategoryID: details.programCategoryId,
+        IntakeBatchYear: details.batchYear,
+        IntakeBatchSession: details.sessionId,
+        CompletionYear: details.completionYear,
+      })
       setProfileData((current) => ({
         ...current,
         nceacAccredited: details.nceacAccredited ? 'yes' : 'no',
@@ -418,6 +672,7 @@ function App() {
         ugProgram: details.programName,
         ugIntakeYear: details.batch,
         ugIntakeSession: details.session,
+        ugPassingYear: String(details.completionYear),
       }))
       setDrafts((current) => ({
         ...current,
@@ -428,9 +683,12 @@ function App() {
           ugProgram: details.programName,
           ugIntakeYear: details.batch,
           ugIntakeSession: details.session,
+          ugPassingYear: String(details.completionYear),
         },
       }))
     }
+    setEligibilityMembership(null)
+    if (membership === 'Computing Graduate') setCgCardState('started')
     applyFor(membership)
   }} />}
       <aside className={`sidebar ${mobileNavOpen ? 'sidebar-open' : ''}`}>
@@ -508,26 +766,56 @@ function App() {
               </div>
             )}
 
-            <div className="metric-grid">
-              <div className="metric-card">
-                <span className="metric-top"><span className="metric-icon"><FileText size={17} /></span><span className="metric-label">Total applications</span></span>
-                <span className="metric-value">{twoDigits(stats.total)}</span>
-                <span className="metric-detail">Across all membership types</span>
-                <span className="metric-trend"><CheckCircle2 size={12} /> Demo records</span>
-              </div>
-              <div className="metric-card">
-                <span className="metric-top"><span className="metric-icon"><Clock3 size={17} /></span><span className="metric-label">In progress</span></span>
-                <span className="metric-value">{twoDigits(stats.inProgress)}</span>
-                <span className="metric-detail">Applications being processed</span>
-                <span className="metric-trend attention"><ArrowUpRight size={12} className="trend-down" /> {stats.needsAction} needs your action</span>
-              </div>
-              <div className="metric-card">
-                <span className="metric-top"><span className="metric-icon"><CheckCircle2 size={17} /></span><span className="metric-label">Memberships awarded</span></span>
-                <span className="metric-value">{twoDigits(stats.awarded)}</span>
-                <span className="metric-detail">Registration successfully issued</span>
-                <span className="metric-trend"><CheckCircle2 size={12} /> Active membership</span>
-              </div>
-            </div>
+            {cgOverviewTimeline && (
+              <>
+              <section className="panel cg-overview-timeline" aria-labelledby="cg-overview-timeline-heading">
+                <div className="panel-heading">
+                  <div><h2 id="cg-overview-timeline-heading">Computing Graduate application timeline</h2><p>Track progress through the application stages.</p></div>
+                </div>
+                <ol className="cg-timeline">
+                  {cgOverviewTimelineStages.map((stage) => {
+                    const stageState = cgTimelineStageState(stage.id, cgOverviewTimeline)
+                    const stateLabel = stageState === 'complete' ? 'Done' : stageState === 'pending' ? 'Pending' : stageState === 'rejected' ? 'Rejected' : 'Not reached'
+                    return (
+                      <li key={stage.id} className={`cg-timeline-item ${stageState}`} aria-disabled={stageState === 'disabled'} aria-current={stageState === 'pending' ? 'step' : undefined}>
+                        <span className="cg-timeline-marker" aria-hidden="true">{stageState === 'complete' ? <Check size={14} /> : stage.id}</span>
+                        <div className="cg-timeline-copy">
+                          <strong>{stage.name}</strong>
+                          <span className="cg-timeline-status">{stateLabel}</span>
+                          {stage.id === 4 && stageState === 'rejected' && cgOverviewTimeline.verificationComment?.trim() && <p className="cg-timeline-comment">{cgOverviewTimeline.verificationComment}</p>}
+                        </div>
+                      </li>
+                    )
+                  })}
+                </ol>
+              </section>
+              {cgTimelineStageState(5, cgOverviewTimeline) === 'pending' && (
+                <section className="panel cg-fee-challan" aria-labelledby="cg-fee-challan-heading">
+                  <div className="cg-fee-challan-heading">
+                    <div className="cg-fee-challan-title">
+                      <span className="cg-fee-challan-icon"><FileText size={18} /></span>
+                      <div><h2 id="cg-fee-challan-heading">Fee Challan</h2><p>Your application has been accepted. Continue by submitting your fee details.</p></div>
+                    </div>
+                    <span className="cg-fee-accepted">Application accepted</span>
+                  </div>
+                  <div className="cg-challan-file-row">
+                    <span className="cg-challan-file-icon"><FileText size={17} /></span>
+                    <span className="cg-challan-file-name">Fee challan</span>
+                    <button type="button" className="cg-challan-download" disabled><Download size={15} /> Download</button>
+                  </div>
+                  <div className="cg-fee-details">
+                    <div><span>Amount</span><strong>—</strong></div>
+                    <p>Submit fee details within 15 days</p>
+                  </div>
+                  <div className="cg-fee-actions">
+                    <button type="button" className="button-primary" disabled>Upload Paid Challan</button>
+                    <button type="button" className="button-secondary" disabled>View Payment Instructions</button>
+                  </div>
+                </section>
+              )}
+              </>
+            )}
+            {cgOverviewTimelineError && <p className="wizard-error" role="alert">Unable to load the Computing Graduate application timeline: {cgOverviewTimelineError}</p>}
 
             <section aria-labelledby="pathways-title">
               <h2 id="pathways-title" className="sr-only">Membership pathways</h2>
@@ -537,15 +825,9 @@ function App() {
                     <span className="forest-code" aria-hidden="true">{item.short}</span>
                     <h2>{item.name}</h2>
                     <p>{item.description}</p>
-                    <button className="forest-button" onClick={() => {
-                      if (applications.some((application) => application.membership === item.name && application.draft)) {
-                        applyFor(item.name)
-                      } else if (item.name === 'Computing Graduate' || item.name === 'Computing Professional' || item.name === 'Computing Associate') {
-                        setEligibilityMembership(item.name)
-                      } else {
-                        applyFor(item.name)
-                      }
-                    }}>{applications.some((application) => application.membership === item.name && application.draft) ? 'View submitted application' : 'Apply for this membership'} <ArrowRight size={15} /></button>
+                    <button className="forest-button" onClick={() => { void handleMembershipApply(item.name) }} disabled={item.name === 'Computing Graduate' && cgCardState === 'loading'}>{item.name === 'Computing Graduate'
+                      ? cgCardState === 'loading' ? 'Checking…' : cgCardState === 'error' ? 'Retry' : cgCardState === 'notApplied' ? 'Apply' : cgCardState === 'started' ? 'Continue' : cgCardState === 'submitted' ? 'View my application' : applications.some((application) => application.membership === item.name && application.draft) ? 'View submitted application' : 'Apply for this membership'
+                      : applications.some((application) => application.membership === item.name && application.draft) ? 'View submitted application' : 'Apply for this membership'} <ArrowRight size={15} /></button>
                   </article>
                 ))}
               </div>
@@ -557,9 +839,9 @@ function App() {
           )}
 
           {section === 'My application' && activeMembership && <>
-            <div className="welcome-row"><div><div className="eyebrow">MEMBERSHIP APPLICATION</div><h1>{activeMembership}</h1><p>{activeApplication?.membership === activeMembership ? 'This submitted application is available in view-only mode.' : 'Complete each step below. You can go back and edit any completed step before submitting.'}</p></div></div>
+            <div className="welcome-row"><div><div className="eyebrow">MEMBERSHIP APPLICATION</div><h1>{activeMembership}</h1><p>{isViewingSubmittedCgApplication || activeApplication?.membership === activeMembership ? 'This submitted application is available in view-only mode.' : 'Complete each step below. You can go back and edit any completed step before submitting.'}</p></div></div>
             {activeMembership === 'Computing Graduate' || activeMembership === 'Computing Associate' || activeMembership === 'Computing Professional'
-              ? <MembershipApplication key={`${activeMembership}-${activeApplication?.id ?? 'draft'}`} membership={activeMembership} draft={activeApplication?.membership === activeMembership ? activeApplication.draft ?? {} : drafts[activeMembership] ?? {}} readOnly={activeApplication?.membership === activeMembership} onChange={(next) => updateApplicationDraft(activeMembership, next)} onCancel={() => { setActiveMembership(null); setActiveApplicationId(null); navigate('Overview') }} onSubmit={submitApplication} />
+              ? <MembershipApplication key={`${activeMembership}-${isViewingSubmittedCgApplication ? 'database-submitted' : activeApplication?.id ?? 'draft'}`} membership={activeMembership} draft={activeApplication?.membership === activeMembership ? activeApplication.draft ?? {} : drafts[activeMembership] ?? {}} readOnly={isViewingSubmittedCgApplication || activeApplication?.membership === activeMembership} onChange={(next) => updateApplicationDraft(activeMembership, next)} onCancel={() => { setActiveMembership(null); setActiveApplicationId(null); setIsViewingSubmittedCgApplication(false); navigate('Overview') }} onSubmit={submitApplication} onLoadBasicInfo={loadCgBasicInformation} onSaveBasicInfo={saveCgBasicInformation} onLoadMailingInfo={loadCgMailingInformation} onLoadMailingOptions={loadCgMailingOptions} onSaveMailingInfo={saveCgMailingInformation} />
               : <div className="panel portal-pending"><span className="support-icon"><GraduationCap size={19} /></span><h2>{activeMembership} portal</h2><p>This membership application is being set up. The Computing Graduate, Computing Professional, and Computing Associate portals are available now.</p><div className="portal-pending-actions"><button className="button-secondary" onClick={() => { setActiveMembership(null); navigate('Overview') }}><ArrowLeft size={15} /> Back to overview</button><button className="button-primary" onClick={() => applyFor('Computing Professional')}>Apply as Computing Professional <ArrowRight size={15} /></button></div></div>}
           </>}
 
