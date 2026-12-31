@@ -1311,6 +1311,107 @@ namespace CPRS_Business_Logic.Membership
             }
         }
 
+        public CgFeeChallanDTO? GetCgFeeChallan(string userId)
+        {
+            using (CPRS_DatabaseContext db = new CPRS_DatabaseContext())
+            {
+                var application = db.MembershipApplication
+                    .AsNoTracking()
+                    .Where(m => m.Person.LoginId == userId
+                        && m.MembershipCatId == (short)MembershipCategoryEnum.Computing_Graduate)
+                    .OrderByDescending(m => m.CreatedDate)
+                    .ThenByDescending(m => m.Id)
+                    .Select(m => new
+                    {
+                        m.Id,
+                        m.Status,
+                        ApplicantName = m.Person.Name,
+                        Cnic = m.Person.Cnic,
+                        PassportNumber = m.Person.PassportNumber,
+                        MembershipType = m.MembershipCat.Name
+                    })
+                    .FirstOrDefault();
+
+                if (application == null || application.Status != (short)MemApplicationStatusEnum.Application_Verification)
+                {
+                    return null;
+                }
+
+                var verificationStatus = db.MemChangeSet
+                    .AsNoTracking()
+                    .Where(m => m.ApplicationId == application.Id
+                        && m.MemStatus.StatusNavigation.EnumId == (int)MemApplicationStatusEnum.Application_Verification
+                        && m.IsLatest == true)
+                    .OrderByDescending(m => m.EntryDate)
+                    .ThenByDescending(m => m.Id)
+                    .Select(m => (short?)m.Status)
+                    .FirstOrDefault();
+
+                if (verificationStatus != (short)StatusEnum.Active)
+                {
+                    return null;
+                }
+
+                var submittedOn = db.MemChangeSet
+                    .AsNoTracking()
+                    .Where(m => m.ApplicationId == application.Id
+                        && m.MemStatus.StatusNavigation.EnumId == (int)MemApplicationStatusEnum.Application_Submission
+                        && m.IsLatest == true)
+                    .OrderByDescending(m => m.EntryDate)
+                    .ThenByDescending(m => m.Id)
+                    .Select(m => m.EntryDate)
+                    .FirstOrDefault();
+
+                var bankDetail = db.BankDetails
+                    .AsNoTracking()
+                    .Where(m => m.ApplicationId == application.Id
+                        && m.Status != (short)StatusEnum.InActive
+                        && m.BankType.Status == (short)StatusEnum.Active
+                        && m.BankType.IsUsed == true)
+                    .OrderByDescending(m => m.EntryDate)
+                    .ThenByDescending(m => m.Id)
+                    .Select(m => new
+                    {
+                        m.Id,
+                        m.TotalAmount,
+                        m.TotalAmountInEnglish,
+                        PaymentType = m.PaymentType.Name,
+                        BankName = m.BankType.Name,
+                        BankBranch = m.BankType.Branch,
+                        BankAccountNumber = m.BankType.AccountNo
+                    })
+                    .FirstOrDefault();
+
+                var duration = db.MemberShipDuration
+                    .AsNoTracking()
+                    .Where(m => m.ApplicationId == application.Id
+                        && m.Status != (short)StatusEnum.InActive)
+                    .OrderByDescending(m => m.EntryDate)
+                    .ThenByDescending(m => m.Id)
+                    .Select(m => m.IsLifetime)
+                    .FirstOrDefault();
+
+                return new CgFeeChallanDTO
+                {
+                    ApplicationId = application.Id,
+                    SubmittedOn = submittedOn,
+                    BankDetailId = bankDetail?.Id,
+                    Amount = bankDetail?.TotalAmount,
+                    AmountInWords = bankDetail?.TotalAmountInEnglish,
+                    BankName = bankDetail?.BankName,
+                    BankBranch = bankDetail?.BankBranch,
+                    BankAccountNumber = bankDetail?.BankAccountNumber,
+                    PaymentType = bankDetail?.PaymentType,
+                    ApplicantName = application.ApplicantName,
+                    ApplicantIdentity = !string.IsNullOrWhiteSpace(application.Cnic)
+                        ? application.Cnic
+                        : application.PassportNumber,
+                    MembershipType = application.MembershipType,
+                    Duration = duration.HasValue ? (duration.Value ? "Life Time" : "1 Year") : null
+                };
+            }
+        }
+
         // for renewal
         public ApplicationStatusDTO GetApplicationStatusForRenewalCG(string userId)
         {

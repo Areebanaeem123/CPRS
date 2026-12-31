@@ -18,6 +18,7 @@ namespace Interfaces.Membership
         GetCompGradInfoDTO GetCompGradApplicationData(string userId);
         ReviewApplicationDTO GetReviewApplication(string userId);
         CgOverviewTimelineDTO? GetCgOverviewTimeline(string userId);
+        CgFeeChallanDTO? GetCgFeeChallan(string userId);
         // Renewal
         JsonReturnDTO ApplyForRenewal(string userId, int memTypeId);
         ApplicationStatusDTO GetApplicationStatusForRenewalCG(string userId);

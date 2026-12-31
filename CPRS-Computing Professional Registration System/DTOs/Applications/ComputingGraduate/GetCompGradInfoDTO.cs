@@ -361,4 +361,21 @@ namespace DTO.Membership
         public short? VerificationStatus { get; set; }
         public string? VerificationComment { get; set; }
     }
+
+    public class CgFeeChallanDTO
+    {
+        public int ApplicationId { get; set; }
+        public DateTime? SubmittedOn { get; set; }
+        public int? BankDetailId { get; set; }
+        public int? Amount { get; set; }
+        public string? AmountInWords { get; set; }
+        public string? BankName { get; set; }
+        public string? BankBranch { get; set; }
+        public string? BankAccountNumber { get; set; }
+        public string? PaymentType { get; set; }
+        public string? ApplicantName { get; set; }
+        public string? ApplicantIdentity { get; set; }
+        public string? MembershipType { get; set; }
+        public string? Duration { get; set; }
+    }
 }

@@ -392,6 +392,27 @@ public sealed class ComputingGraduateController(
         }
     }
 
+    [HttpGet("fee-challan")]
+    public IActionResult GetCgFeeChallan()
+    {
+        var userId = currentUser.UserId;
+        if (string.IsNullOrWhiteSpace(userId))
+            return Unauthorized();
+
+        try
+        {
+            var challan = membershipBL.GetCgFeeChallan(userId);
+            return challan == null
+                ? NotFound(new { message = "No accepted Computing Graduate challan is available for this account." })
+                : Ok(challan);
+        }
+        catch (Exception exception)
+        {
+            logger.LogError(exception, "Unable to load the CG fee challan for the current user.");
+            return BadRequest(new { message = "Unable to load the fee challan." });
+        }
+    }
+
     [HttpGet("review-application")]
     public IActionResult GetReviewApplication()
     {

@@ -639,6 +639,43 @@ div.metric-card { display: flex; width: 100%; flex-direction: column; align-item
 .cg-timeline-copy { display: grid; justify-items: center; gap: 3px; padding: 1px 6px 12px; }
 .cg-timeline-copy > strong { color: var(--navy); font-size: 13px; line-height: 1.35; }
 .cg-timeline-status { color: #7b8992; font-size: 12px; }
+.cg-accepted-overview { display: grid; grid-template-columns: minmax(0, 1.85fr) minmax(280px, 1fr); align-items: start; gap: 16px; margin-bottom: 18px; }
+.cg-application-summary, .cg-fee-column { min-width: 0; padding: 20px; }
+.cg-summary-heading, .cg-fee-column-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.cg-summary-heading h2, .cg-fee-column-heading h2 { margin: 0; color: var(--navy); font-family: Manrope, sans-serif; font-size: 18px; }
+.cg-summary-heading p { margin: 4px 0 0; color: #839098; font-size: 13px; }
+.cg-application-status { padding: 5px 9px; border-radius: 999px; background: #fff6dc; color: #946a00; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.cg-application-details { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 18px 0; padding: 13px 0; border-top: 1px solid #edf1f2; border-bottom: 1px solid #edf1f2; }
+.cg-application-details div { min-width: 0; }
+.cg-application-details dt { color: #87949b; font-size: 11px; }
+.cg-application-details dd { margin: 4px 0 0; overflow-wrap: anywhere; color: #405766; font-size: 13px; font-weight: 600; }
+.cg-progress-heading { display: flex; justify-content: space-between; gap: 10px; margin-bottom: 7px; color: #526772; font-size: 12px; }
+.cg-progress-heading span { color: #87949b; }
+.cg-progress-track { height: 7px; overflow: hidden; border-radius: 999px; background: #eaf0f1; }
+.cg-progress-track span { display: block; width: 57.14%; height: 100%; border-radius: inherit; background: var(--teal); }
+.cg-vertical-timeline { margin: 16px 0; padding: 0; list-style: none; }
+.cg-vertical-timeline-item { position: relative; display: flex; min-height: 39px; align-items: flex-start; gap: 11px; }
+.cg-vertical-timeline-item:not(:last-child)::after { position: absolute; top: 24px; bottom: -1px; left: 11px; width: 2px; background: #e1e7e9; content: ''; }
+.cg-vertical-timeline-marker { position: relative; z-index: 1; display: grid; width: 24px; height: 24px; flex: 0 0 auto; place-items: center; border: 2px solid #cbd5da; border-radius: 50%; background: #f3f5f6; color: #64737b; font-size: 11px; font-weight: 700; }
+.cg-vertical-timeline-item.complete .cg-vertical-timeline-marker { border-color: #31976c; background: #e7f5ed; color: #238054; }
+.cg-vertical-timeline-item.pending .cg-vertical-timeline-marker { border-color: #d9a528; background: #fff6dc; color: #946a00; }
+.cg-vertical-timeline-copy { display: flex; min-height: 26px; flex: 1; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 0 8px; }
+.cg-vertical-timeline-copy > strong { color: #405766; font-size: 13px; font-weight: 600; }
+.cg-vertical-timeline-item.disabled .cg-vertical-timeline-copy > strong { color: #97a3aa; }
+.cg-stage-badge { flex: 0 0 auto; padding: 3px 7px; border-radius: 999px; background: #f1f3f4; color: #87949b; font-size: 10px; font-weight: 700; }
+.cg-stage-badge.complete { background: #e7f5ed; color: #238054; }
+.cg-stage-badge.pending { background: #fff6dc; color: #946a00; }
+.cg-view-timeline { width: 100%; min-height: 40px; justify-content: center; font-size: 13px; }
+.cg-fee-column-heading { align-items: center; margin-bottom: 16px; }
+.cg-fee-accepted { padding: 5px 9px; border: 1px solid #cce8d7; border-radius: 999px; background: #eff8f2; color: #238054; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.cg-fee-accepted-message { display: flex; align-items: flex-start; gap: 9px; margin-bottom: 14px; padding: 12px; border: 1px solid #cce8d7; border-radius: 8px; background: #eff8f2; color: #238054; }
+.cg-fee-accepted-message svg { flex: 0 0 auto; margin-top: 1px; }
+.cg-fee-accepted-message p { margin: 0; color: #426d54; font-size: 13px; line-height: 1.5; }
+.cg-fee-column-details { margin-top: 14px; }
+.cg-fee-deadline { margin: 8px 0 0; color: #9a6c00; font-size: 13px; font-weight: 600; }
+.cg-fee-column-actions { display: grid; gap: 9px; margin-top: 18px; }
+.cg-fee-column-actions button { width: 100%; min-height: 42px; justify-content: center; }
+.cg-fee-column button:disabled { cursor: not-allowed; opacity: .55; }
 .cg-timeline-item.complete .cg-timeline-marker { border-color: #31976c; background: #e7f5ed; color: #238054; }
 .cg-timeline-item.complete .cg-timeline-status { color: #238054; }
 .cg-timeline-item.pending .cg-timeline-marker { border-color: #d9a528; background: #fff6dc; }
@@ -684,11 +721,17 @@ div.metric-card { display: flex; width: 100%; flex-direction: column; align-item
 .portal-pending-actions button { height: 42px; font-size: 15px; }
 @media (max-width: 1180px) { .wizard { grid-template-columns: 220px minmax(0, 1fr); } .review-section dl { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 900px) { .wizard { grid-template-columns: 1fr; } .wizard-rail { position: static; } }
+@media (max-width: 900px) {
+  .cg-accepted-overview { grid-template-columns: minmax(0, 1fr); }
+}
 @media (max-width: 640px) {
   .wizard-panel { padding: 18px 16px 0; }
   .wizard-grid, .wizard-choice, .review-section dl { grid-template-columns: 1fr; }
   .wizard-actions { flex-wrap: wrap; margin: 22px -16px 0; padding: 14px 16px; }
   .wizard-save-note { order: 3; width: 100%; }
+  .cg-application-summary, .cg-fee-column { padding: 15px; }
+  .cg-application-details { grid-template-columns: 1fr; gap: 10px; }
+  .cg-vertical-timeline-copy { align-items: flex-start; }
 }
 
 .eligibility-modal { width: min(100%, 600px); }
@@ -740,3 +783,68 @@ div.metric-card { display: flex; width: 100%; flex-direction: column; align-item
 .required-star { color: #c0392b; font-weight: 700; margin-left: 2px; }
 
 .entry-page { display: grid; min-height: 100dvh; place-items: center; background: #f4f7f8; color: #164632; font-family: Manrope, sans-serif; font-size: 18px; }
+
+.challan-page-state { display: grid; min-height: 100dvh; align-content: center; justify-items: center; gap: 14px; padding: 24px; background: #f4f7f8; color: #405766; text-align: center; }
+.challan-page-state p { margin: 0; }
+.print-challan-page { min-height: 100vh; padding: 24px; background: #edf2f3; color: #000; font-family: 'Times New Roman', Times, serif; }
+.print-challan-toolbar { display: flex; width: min(100%, 297mm); justify-content: space-between; gap: 12px; margin: 0 auto 18px; }
+.print-challan-toolbar a, .print-challan-toolbar button { display: inline-flex; min-height: 40px; align-items: center; justify-content: center; gap: 7px; padding: 0 14px; }
+.print-challan-sheet { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: min(100%, 297mm); margin: 0 auto; overflow: hidden; background: #fff; box-shadow: 0 8px 32px #1a34451a; }
+.print-challan-copy { box-sizing: border-box; min-height: 194mm; padding: 5mm; border: 1px solid #000; break-inside: avoid; font-family: 'Times New Roman', Times, serif; }
+.print-challan-copy + .print-challan-copy { border-left: 0; }
+.print-challan-header { display: grid; grid-template-columns: 38px minmax(0, 1fr) 48px; align-items: center; gap: 5px; padding-bottom: 5px; text-align: center; }
+.print-challan-hec-logo { width: 35px; height: 38px; object-fit: contain; }
+.print-challan-header-side { display: grid; justify-items: center; gap: 3px; }
+.print-challan-nceac-logo { width: 42px; height: 34px; object-fit: contain; }
+.print-challan-brand { display: grid; gap: 2px; }
+.print-challan-brand strong { font-size: 9px; }
+.print-challan-brand span { font-size: 8px; }
+.print-challan-brand b { margin-top: 2px; font-size: 10px; letter-spacing: .06em; }
+.print-challan-copy-label { padding: 3px 4px; border: 1px solid #000; font-size: 7px; font-weight: 700; white-space: nowrap; }
+.print-challan-banks { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; margin-top: 6px; }
+.print-challan-bank { display: grid; min-width: 0; gap: 4px; padding: 4px; border: 1px solid #000; font-size: 7px; }
+.print-challan-bank-heading { display: flex; min-height: 26px; align-items: center; justify-content: center; gap: 4px; }
+.print-challan-checkbox { width: 10px; height: 10px; object-fit: contain; }
+.print-challan-bank-logo { width: 33px; height: 23px; object-fit: contain; }
+.print-challan-bank > span { color: #d00; text-align: center; }
+.print-challan-terms { margin: 5px 0; color: #d00; font-size: 7px; line-height: 1.25; }
+.print-challan-mode { display: flex; justify-content: space-between; margin: 5px 0; font-size: 8px; }
+.print-challan-mode span { font-weight: 700; }
+.print-challan-copy h1 { margin: 7px 0 4px; font-size: 10px; text-align: center; }
+.print-challan-copy h2 { margin: 6px 0 3px; font-size: 9px; }
+.print-challan-details { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 8px; }
+.print-challan-details th, .print-challan-details td { padding: 3px 4px; border: 1px solid #aaa; text-align: left; vertical-align: top; }
+.print-challan-details th { width: 38%; font-weight: 400; }
+.print-challan-details td { overflow-wrap: anywhere; }
+.print-challan-fee { display: grid; gap: 5px; margin: 0; font-size: 8px; }
+.print-challan-fee > div { display: flex; gap: 6px; }
+.print-challan-fee strong { font-weight: 400; }
+.print-challan-fee span { overflow-wrap: anywhere; }
+.print-challan-refund { margin: 4px 0; color: #d00; font-size: 8px; }
+.print-challan-signatures { display: flex; justify-content: space-between; gap: 10px; margin-top: 24px; font-size: 7px; }
+.print-challan-signatures span { width: 44%; padding-top: 4px; border-top: 1px solid #000; text-align: center; }
+@media print {
+  @page { size: A4 landscape; margin: 5mm; }
+  html, body { width: 100%; min-height: 0; background: #fff !important; }
+  .print-challan-page { min-height: 0; padding: 0; background: #fff; }
+  .print-challan-toolbar { display: none !important; }
+  .print-challan-sheet { width: 287mm; min-height: 200mm; margin: 0; overflow: visible; box-shadow: none; }
+  .print-challan-copy { min-height: 200mm; padding: 5mm; }
+}
+@media (max-width: 640px) {
+  .print-challan-page { padding: 14px; }
+  .print-challan-sheet { grid-template-columns: 1fr; }
+  .print-challan-copy { min-height: 0; padding: 20px 16px; }
+  .print-challan-copy + .print-challan-copy { border-left: 1px solid #000; border-top: 0; }
+  .print-challan-header { grid-template-columns: 46px minmax(0, 1fr) 58px; }
+  .print-challan-hec-logo { width: 42px; height: 46px; }
+  .print-challan-nceac-logo { width: 50px; height: 40px; }
+  .print-challan-brand strong { font-size: 12px; }
+  .print-challan-brand span { font-size: 10px; }
+  .print-challan-brand b { font-size: 12px; }
+  .print-challan-copy-label, .print-challan-bank, .print-challan-mode { font-size: 10px; }
+  .print-challan-bank-logo { width: 42px; height: 30px; }
+  .print-challan-terms { font-size: 9px; }
+  .print-challan-copy h1, .print-challan-copy h2 { font-size: 12px; }
+  .print-challan-details, .print-challan-fee { font-size: 10px; }
+}

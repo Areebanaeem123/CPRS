@@ -3,12 +3,11 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { MembershipApplication, type Draft } from './MembershipApplication'
 import { EligibilityDialog } from './EligibilityDialog'
-import { applyForCG, forgotPassword, getBasicInformation as getBasicInformationApi, getCgApplicationCardState, getCgApplicationExists, getCgOverviewTimeline, getMailingCities, getMailingDistricts, getMailingInformation as getMailingInformationApi, getMailingProvinces, getCurrentUser, login, logout, register, resetPassword, saveBasicInformation as saveBasicInformationApi, saveMailingInformation as saveMailingInformationApi, type AddressLookupOption, type AuthUser, type BasicInfoPayload, type CgApplicationCardState, type CgOverviewTimeline as CgOverviewTimelineData, type MailingInfoPayload } from './api'
+import { applyForCG, forgotPassword, getBasicInformation as getBasicInformationApi, getCgApplicationCardState, getCgApplicationExists, getCgFeeChallan, getCgOverviewTimeline, getMailingCities, getMailingDistricts, getMailingInformation as getMailingInformationApi, getMailingProvinces, getCurrentUser, login, logout, register, resetPassword, saveBasicInformation as saveBasicInformationApi, saveMailingInformation as saveMailingInformationApi, type AddressLookupOption, type AuthUser, type BasicInfoPayload, type CgApplicationCardState, type CgFeeChallan as CgFeeChallanData, type CgOverviewTimeline as CgOverviewTimelineData, type MailingInfoPayload } from './api'
 import {
   ArrowLeft,
   ArrowRight,
   ArrowUpRight,
-  Bell,
   Check,
   CheckCircle2,
   Download,
@@ -39,17 +38,11 @@ import {
 type Section = 'Overview' | 'My application' | 'My profile' | 'Help & support'
 
 type Membership = 'Computing Graduate' | 'Computing Professional' | 'Computing Fellow' | 'Computing Associate'
-type Application = { id: string; membership: Membership; submitted: string; status: string; step: string; tone: 'teal' | 'amber' | 'navy'; draft?: Draft }
+type Application = { id: string; membership: Membership; draft?: Draft }
 type SignedInUser = { name: string; email: string; phoneNumber: string }
 
 const initialsOf = (name: string) => name.trim().split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? '').join('') || 'U'
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : 'Something went wrong. Please try again.'
-
-const initialApplications: Application[] = [
-  { id: 'CPC-2026-01482', membership: 'Computing Graduate', submitted: '18 Nov 2026', status: 'In review', step: 'Document verification', tone: 'teal' },
-  { id: 'CPC-2026-00931', membership: 'Computing Professional', submitted: '02 Oct 2026', status: 'Payment required', step: 'Fee challan', tone: 'amber' },
-  { id: 'CPC-2025-00614', membership: 'Computing Graduate', submitted: '14 Aug 2025', status: 'Approved', step: 'Card dispatched', tone: 'navy' },
-]
 
 const navItems: { label: Section; icon: typeof Home }[] = [
   { label: 'Overview', icon: Home },
@@ -312,13 +305,12 @@ function App() {
   const [authReady, setAuthReady] = useState(false)
   const [currentUser, setCurrentUser] = useState<SignedInUser | null>(null)
   const [entryMode, setEntryMode] = useState<'login' | 'signup'>('login')
-  const [applications, setApplications] = useState(initialApplications)
+  const [applications, setApplications] = useState<Application[]>([])
   const [activeMembership, setActiveMembership] = useState<Membership | null>(null)
   const [activeApplicationId, setActiveApplicationId] = useState<string | null>(null)
   const [drafts, setDrafts] = useState<Partial<Record<Membership, Draft>>>({})
   const [profileData, setProfileData] = useState<Draft>({})
   const [search, setSearch] = useState('')
-  const [notificationsOpen, setNotificationsOpen] = useState(false)
   const [profileMenuOpen, setProfileMenuOpen] = useState(false)
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [notice, setNotice] = useState('')
@@ -330,6 +322,8 @@ function App() {
   const [cgCardState, setCgCardState] = useState<CgApplicationCardState | 'loading' | 'error'>('loading')
   const [cgOverviewTimeline, setCgOverviewTimeline] = useState<CgOverviewTimelineData | null>(null)
   const [cgOverviewTimelineError, setCgOverviewTimelineError] = useState('')
+  const [cgFeeChallan, setCgFeeChallan] = useState<CgFeeChallanData | null>(null)
+  const [cgFeeChallanError, setCgFeeChallanError] = useState('')
   const [isViewingSubmittedCgApplication, setIsViewingSubmittedCgApplication] = useState(false)
   const activeApplication = applications.find((application) => application.id === activeApplicationId)
 
@@ -395,9 +389,19 @@ function App() {
     let active = true
     setCgOverviewTimeline(null)
     setCgOverviewTimelineError('')
+    setCgFeeChallan(null)
+    setCgFeeChallanError('')
     getCgOverviewTimeline()
-      .then((timeline) => {
-        if (active) setCgOverviewTimeline(timeline)
+      .then(async (timeline) => {
+        if (!active) return
+        setCgOverviewTimeline(timeline)
+        if (timeline?.applicationStatus !== 4 || timeline.verificationStatus !== 1) return
+        try {
+          const challan = await getCgFeeChallan()
+          if (active) setCgFeeChallan(challan)
+        } catch (error) {
+          if (active) setCgFeeChallanError(errorMessage(error))
+        }
       })
       .catch((error: unknown) => {
         if (active) setCgOverviewTimelineError(errorMessage(error))
@@ -596,13 +600,14 @@ function App() {
 
   const submitApplication = () => {
     if (!activeMembership) return
+    setShowDraftNotice(false)
     if (activeMembership === 'Computing Graduate') setCgCardState('submitted')
-    const id = `CPC-2026-${String(Math.floor(Math.random() * 80000) + 10000)}`
+    const id = crypto.randomUUID()
     const submittedDraft = { ...(drafts[activeMembership] ?? {}) }
-    setApplications((current) => [{ id, membership: activeMembership, submitted: 'Today', status: 'In review', step: 'Document verification', tone: 'teal', draft: submittedDraft }, ...current])
+    setApplications((current) => [{ id, membership: activeMembership, draft: submittedDraft }, ...current])
     setActiveApplicationId(id)
     setSection('Overview')
-    setNotice(`Application ${id} has been submitted. The council will review your documents next.`)
+    setNotice('Your application has been submitted. The council will review it next.')
     window.scrollTo({ top: 0 })
   }
 
@@ -624,7 +629,6 @@ function App() {
     setProfileData({})
     setNotice('')
     setSearch('')
-    setNotificationsOpen(false)
     setProfileMenuOpen(false)
   }
 
@@ -729,10 +733,6 @@ function App() {
           <div className="breadcrumbs"><span>Applicant portal</span><ChevronRight size={14} /><strong>{section}</strong></div>
           <div className="topbar-actions">
             <div className="search-box"><Search size={16} /><input aria-label="Search memberships" placeholder="Search memberships..." value={search} onChange={(event) => { setSearch(event.target.value); setSection('Overview'); setMobileNavOpen(false) }} /><kbd>⌘ K</kbd></div>
-            <div className="notification-wrap">
-              <button className={`icon-button ${notificationsOpen ? 'icon-button-active' : ''}`} aria-label="Notifications" aria-expanded={notificationsOpen} onClick={() => setNotificationsOpen((value) => !value)}><Bell size={18} /><i /></button>
-              {notificationsOpen && <div className="notification-popover"><div className="popover-heading"><strong>Notifications</strong><span>2 new</span></div><div className="notification-item"><span className="notification-dot" /><div><strong>Documents under review</strong><p>Your CG application is being checked.</p><small>2 hours ago</small></div></div><div className="notification-item"><span className="notification-dot muted-dot" /><div><strong>Fee challan required</strong><p>Action needed on your CP application.</p><small>Yesterday</small></div></div><button className="popover-link" disabled={!activeMembership} onClick={() => { setNotificationsOpen(false); navigate('My application') }}>View applications <ArrowRight size={14} /></button></div>}
-            </div>
             <div className="profile-menu-wrap">
               <button className="topbar-avatar" aria-label="Open profile menu" aria-haspopup="menu" aria-expanded={profileMenuOpen} onClick={() => setProfileMenuOpen((open) => !open)}>{initialsOf(currentUser?.name ?? 'Applicant')}</button>
               {profileMenuOpen && (
@@ -759,7 +759,7 @@ function App() {
 
             {notice && <div className="inline-notice" role="status"><CheckCircle2 size={18} />{notice}<button onClick={() => setNotice('')} aria-label="Dismiss"><X size={15} /></button></div>}
 
-            {showDraftNotice && (
+            {showDraftNotice && cgCardState === 'started' && (
               <div className="inline-notice" role="status">
                 <CheckCircle2 size={18} />Your application draft is ready. Complete the required details to submit it for review.
                 <button aria-label="Dismiss notice" onClick={() => setShowDraftNotice(false)}><X size={15} /></button>
@@ -767,53 +767,100 @@ function App() {
             )}
 
             {cgOverviewTimeline && (
-              <>
-              <section className="panel cg-overview-timeline" aria-labelledby="cg-overview-timeline-heading">
-                <div className="panel-heading">
-                  <div><h2 id="cg-overview-timeline-heading">Computing Graduate application timeline</h2><p>Track progress through the application stages.</p></div>
-                </div>
-                <ol className="cg-timeline">
-                  {cgOverviewTimelineStages.map((stage) => {
-                    const stageState = cgTimelineStageState(stage.id, cgOverviewTimeline)
-                    const stateLabel = stageState === 'complete' ? 'Done' : stageState === 'pending' ? 'Pending' : stageState === 'rejected' ? 'Rejected' : 'Not reached'
-                    return (
-                      <li key={stage.id} className={`cg-timeline-item ${stageState}`} aria-disabled={stageState === 'disabled'} aria-current={stageState === 'pending' ? 'step' : undefined}>
-                        <span className="cg-timeline-marker" aria-hidden="true">{stageState === 'complete' ? <Check size={14} /> : stage.id}</span>
-                        <div className="cg-timeline-copy">
-                          <strong>{stage.name}</strong>
-                          <span className="cg-timeline-status">{stateLabel}</span>
-                          {stage.id === 4 && stageState === 'rejected' && cgOverviewTimeline.verificationComment?.trim() && <p className="cg-timeline-comment">{cgOverviewTimeline.verificationComment}</p>}
-                        </div>
-                      </li>
-                    )
-                  })}
-                </ol>
-              </section>
-              {cgTimelineStageState(5, cgOverviewTimeline) === 'pending' && (
-                <section className="panel cg-fee-challan" aria-labelledby="cg-fee-challan-heading">
-                  <div className="cg-fee-challan-heading">
-                    <div className="cg-fee-challan-title">
-                      <span className="cg-fee-challan-icon"><FileText size={18} /></span>
-                      <div><h2 id="cg-fee-challan-heading">Fee Challan</h2><p>Your application has been accepted. Continue by submitting your fee details.</p></div>
+              cgOverviewTimeline.applicationStatus === 4 && cgOverviewTimeline.verificationStatus === 1 ? (
+                <div className="cg-accepted-overview">
+                  <section className="panel cg-application-summary" aria-labelledby="cg-application-summary-heading">
+                    <div className="cg-summary-heading">
+                      <div><h2 id="cg-application-summary-heading">My Application</h2><p>Application progress and details</p></div>
+                      <span className="cg-application-status">In Progress</span>
                     </div>
-                    <span className="cg-fee-accepted">Application accepted</span>
-                  </div>
-                  <div className="cg-challan-file-row">
-                    <span className="cg-challan-file-icon"><FileText size={17} /></span>
-                    <span className="cg-challan-file-name">Fee challan</span>
-                    <button type="button" className="cg-challan-download" disabled><Download size={15} /> Download</button>
-                  </div>
-                  <div className="cg-fee-details">
-                    <div><span>Amount</span><strong>—</strong></div>
-                    <p>Submit fee details within 15 days</p>
-                  </div>
-                  <div className="cg-fee-actions">
-                    <button type="button" className="button-primary" disabled>Upload Paid Challan</button>
-                    <button type="button" className="button-secondary" disabled>View Payment Instructions</button>
-                  </div>
-                </section>
-              )}
-              </>
+                    <dl className="cg-application-details">
+                      <div><dt>Membership Type</dt><dd>Computing Graduate</dd></div>
+                      <div><dt>Application ID</dt><dd>{cgFeeChallan?.applicationId ?? '—'}</dd></div>
+                      <div><dt>Submitted On</dt><dd>{cgFeeChallan?.submittedOn ? new Date(cgFeeChallan.submittedOn).toLocaleDateString() : '—'}</dd></div>
+                    </dl>
+                    <div className="cg-progress-heading"><strong>Progress</strong><span>4 of 7 Stages</span></div>
+                    <div className="cg-progress-track" role="progressbar" aria-label="Application progress" aria-valuemin={0} aria-valuemax={7} aria-valuenow={4}><span /></div>
+                    <ol className="cg-vertical-timeline">
+                      {cgOverviewTimelineStages.map((stage) => {
+                        const stageState = cgTimelineStageState(stage.id, cgOverviewTimeline)
+                        const badge = stageState === 'complete' ? 'Done' : stageState === 'pending' ? 'Pending' : 'Upcoming'
+                        return (
+                          <li key={stage.id} className={`cg-vertical-timeline-item ${stageState}`}>
+                            <span className="cg-vertical-timeline-marker" aria-hidden="true">{stage.id}</span>
+                            <div className="cg-vertical-timeline-copy"><strong>{stage.name}</strong><span className={`cg-stage-badge ${stageState}`}>{badge}</span></div>
+                          </li>
+                        )
+                      })}
+                    </ol>
+                    <button type="button" className="button-secondary cg-view-timeline" onClick={openSubmittedCgApplication}>View Full Application Timeline</button>
+                  </section>
+                  <section className="panel cg-fee-column" aria-labelledby="cg-fee-challan-heading">
+                    <div className="cg-fee-column-heading"><h2 id="cg-fee-challan-heading">Fee Challan</h2><span className="cg-fee-accepted">Accepted</span></div>
+                    <div className="cg-fee-accepted-message"><CheckCircle2 size={18} /><p>Your application has been accepted. Please complete the fee payment to continue.</p></div>
+                    {cgFeeChallanError && <p className="wizard-error" role="alert">Unable to load challan details: {cgFeeChallanError}</p>}
+                    <div className="cg-challan-file-row">
+                      <span className="cg-challan-file-icon"><FileText size={17} /></span>
+                      <span className="cg-challan-file-name">Fee Challan (Printable)</span>
+                      {cgFeeChallan && <a href="/fee-challan" target="_blank" rel="noopener noreferrer" className="cg-challan-download"><Download size={15} /> Download</a>}
+                    </div>
+                    <div className="cg-fee-details cg-fee-column-details"><div><span>Challan Amount</span><strong>{cgFeeChallan?.amount == null ? '—' : new Intl.NumberFormat('en-PK').format(cgFeeChallan.amount)}</strong></div></div>
+                    <p className="cg-fee-deadline">Submit fee details within 15 days</p>
+                    <div className="cg-fee-column-actions">
+                      <button type="button" className="button-primary" disabled>Upload Paid Challan</button>
+                      <button type="button" className="button-secondary" disabled>View Payment Instructions</button>
+                    </div>
+                  </section>
+                </div>
+              ) : (
+                <>
+                  <section className="panel cg-overview-timeline" aria-labelledby="cg-overview-timeline-heading">
+                    <div className="panel-heading">
+                      <div><h2 id="cg-overview-timeline-heading">Computing Graduate application timeline</h2><p>Track progress through the application stages.</p></div>
+                    </div>
+                    <ol className="cg-timeline">
+                      {cgOverviewTimelineStages.map((stage) => {
+                        const stageState = cgTimelineStageState(stage.id, cgOverviewTimeline)
+                        const stateLabel = stageState === 'complete' ? 'Done' : stageState === 'pending' ? 'Pending' : stageState === 'rejected' ? 'Rejected' : 'Not reached'
+                        return (
+                          <li key={stage.id} className={`cg-timeline-item ${stageState}`} aria-disabled={stageState === 'disabled'} aria-current={stageState === 'pending' ? 'step' : undefined}>
+                            <span className="cg-timeline-marker" aria-hidden="true">{stageState === 'complete' ? <Check size={14} /> : stage.id}</span>
+                            <div className="cg-timeline-copy">
+                              <strong>{stage.name}</strong>
+                              <span className="cg-timeline-status">{stateLabel}</span>
+                              {stage.id === 4 && stageState === 'rejected' && cgOverviewTimeline.verificationComment?.trim() && <p className="cg-timeline-comment">{cgOverviewTimeline.verificationComment}</p>}
+                            </div>
+                          </li>
+                        )
+                      })}
+                    </ol>
+                  </section>
+                  {cgTimelineStageState(5, cgOverviewTimeline) === 'pending' && (
+                    <section className="panel cg-fee-challan" aria-labelledby="cg-fee-challan-heading">
+                      <div className="cg-fee-challan-heading">
+                        <div className="cg-fee-challan-title">
+                          <span className="cg-fee-challan-icon"><FileText size={18} /></span>
+                          <div><h2 id="cg-fee-challan-heading">Fee Challan</h2><p>Your application has been accepted. Continue by submitting your fee details.</p></div>
+                        </div>
+                        <span className="cg-fee-accepted">Application accepted</span>
+                      </div>
+                      <div className="cg-challan-file-row">
+                        <span className="cg-challan-file-icon"><FileText size={17} /></span>
+                        <span className="cg-challan-file-name">Fee challan</span>
+                        <button type="button" className="cg-challan-download" disabled><Download size={15} /> Download</button>
+                      </div>
+                      <div className="cg-fee-details">
+                        <div><span>Amount</span><strong>—</strong></div>
+                        <p>Submit fee details within 15 days</p>
+                      </div>
+                      <div className="cg-fee-actions">
+                        <button type="button" className="button-primary" disabled>Upload Paid Challan</button>
+                        <button type="button" className="button-secondary" disabled>View Payment Instructions</button>
+                      </div>
+                    </section>
+                  )}
+                </>
+              )
             )}
             {cgOverviewTimelineError && <p className="wizard-error" role="alert">Unable to load the Computing Graduate application timeline: {cgOverviewTimelineError}</p>}
 

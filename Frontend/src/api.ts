@@ -532,6 +532,25 @@ export type CgOverviewTimeline = {
 export const getCgOverviewTimeline = () =>
     request<CgOverviewTimeline | null>('/api/computing-graduate/application-timeline')
 
+export type CgFeeChallan = {
+    applicationId: number
+    submittedOn: string | null
+    bankDetailId: number | null
+    amount: number | null
+    amountInWords: string | null
+    bankName: string | null
+    bankBranch: string | null
+    bankAccountNumber: string | null
+    paymentType: string | null
+    applicantName: string | null
+    applicantIdentity: string | null
+    membershipType: string | null
+    duration: string | null
+}
+
+export const getCgFeeChallan = () =>
+    request<CgFeeChallan>('/api/computing-graduate/fee-challan')
+
 export type SubmitApplicationPayload = {
     membershipTypeId: number
     continueWithCg?: boolean
