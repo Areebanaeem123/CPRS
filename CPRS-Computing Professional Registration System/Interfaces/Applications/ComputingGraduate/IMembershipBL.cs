@@ -14,9 +14,10 @@ namespace Interfaces.Membership
 
         bool ApplicationIsSubmitted(string userId);
 
-        JsonReturnDTO SubmitCompGradApplication(string userId, int memTypeId);
+        JsonReturnDTO SubmitCompGradApplication(string userId, int memTypeId, bool continueWithCg = false);
         GetCompGradInfoDTO GetCompGradApplicationData(string userId);
         ReviewApplicationDTO GetReviewApplication(string userId);
+        CgOverviewTimelineDTO? GetCgOverviewTimeline(string userId);
         // Renewal
         JsonReturnDTO ApplyForRenewal(string userId, int memTypeId);
         ApplicationStatusDTO GetApplicationStatusForRenewalCG(string userId);

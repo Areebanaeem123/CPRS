@@ -1,4 +1,4 @@
-﻿using DTO.Basic_Information;
+using DTO.Basic_Information;
 using DTO.DocumentUpload;
 using DTO.Qualification;
 using Microsoft.AspNetCore.Http;
@@ -28,6 +28,7 @@ namespace DTO.Membership
         public Dictionary<string, bool> Steps { get; set; } = new();
         public List<string> MissingSteps { get; set; } = new();
         public bool? IsAccredited { get; set; }
+        public bool IsSubmitted { get; set; }
     }
 
     public class BasicInformationDTO
@@ -251,6 +252,8 @@ namespace DTO.Membership
         public string MatricPercentage { get; set; }
         public string MatricTotalmarks { get; set; }
         public string MatricObtainedMarks { get; set; }
+        public string? MatricMarksheetDocument { get; set; }
+        public string? MatricCertificateDocument { get; set; }
 
 
         // intermediate
@@ -289,6 +292,7 @@ namespace DTO.Membership
         public bool IsAttested { get; set; }
         public bool IsTicketNumberRequired { get; set; }
         public string TicketNumber { get; set; }
+        public bool? IsAccredited { get; set; }
 
         // Employment Properties
 
@@ -301,6 +305,7 @@ namespace DTO.Membership
         public string OtherCompanyName { get; set; }
 
         public int EmploymentTypeId { get; set; }
+        public string? EmploymentType { get; set; }
 
         public string Designation { get; set; }
         public string ContactNo { get; set; }
@@ -317,7 +322,7 @@ namespace DTO.Membership
 
 
 
-        public int Experience { get; set; }
+        public double? Experience { get; set; }
 
         public bool IsEmployed { get; set; }
 
@@ -348,5 +353,12 @@ namespace DTO.Membership
         public string RenewedMessage { set; get; }
 
         public int BankDetailId { get; set; }
+    }
+
+    public class CgOverviewTimelineDTO
+    {
+        public short? ApplicationStatus { get; set; }
+        public short? VerificationStatus { get; set; }
+        public string? VerificationComment { get; set; }
     }
 }

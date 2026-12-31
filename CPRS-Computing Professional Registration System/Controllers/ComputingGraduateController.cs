@@ -6,12 +6,13 @@ using DTO.Basic_Information;
 using DTO.DocumentUpload;
 using DTO.Qualification;
 using Interfaces.Address;
-using Interfaces.Basic_Information;
-using Interfaces.Institute;
-using Interfaces.Program;
-using Microsoft.AspNetCore.Mvc;
-using ReturnCodes;
-using CPRS_Business_Logic.ApiInfrastructure.Client;
+    using Interfaces.Basic_Information;
+    using Interfaces.Institute;
+    using Interfaces.Program;
+    using Interfaces.Membership;
+    using Microsoft.AspNetCore.Mvc;
+    using ReturnCodes;
+    using CPRS_Business_Logic.ApiInfrastructure.Client;
 
 namespace CPRS_Computing_Professional_Registration_System.Controllers;
 
@@ -23,7 +24,9 @@ public sealed class ComputingGraduateController(
     IAddressBL addressBL,
     IInstituteBL instituteBL,
     IProgramBL programBL,
-    IQualificationBL qualificationBL) : ControllerBase
+    IQualificationBL qualificationBL,
+    IMembershipBL membershipBL,
+    ILogger<ComputingGraduateController> logger) : ControllerBase
 {
     [HttpGet("lookups/aas")]
     public IActionResult GetAasLookups()
@@ -53,6 +56,17 @@ public sealed class ComputingGraduateController(
 
         var exists = await qualificationBL.HasExistingCgApplicationAsync(userId, cancellationToken);
         return Ok(new { exists });
+    }
+
+    [HttpGet("application-card-state")]
+    public async Task<IActionResult> GetCgApplicationCardState(CancellationToken cancellationToken)
+    {
+        var userId = currentUser.UserId;
+        if (string.IsNullOrWhiteSpace(userId))
+            return Unauthorized();
+
+        var state = await qualificationBL.GetCgApplicationCardStateAsync(userId, cancellationToken);
+        return Ok(new { state });
     }
 
     [HttpPost("apply")]
@@ -358,5 +372,57 @@ public sealed class ComputingGraduateController(
 
         var result = await basicInfoBL.SaveDomicileInfoAsync(userId, request, cancellationToken);
         return StatusCode(result.StatusCode, result.Response);
+    }
+
+    [HttpGet("application-timeline")]
+    public IActionResult GetApplicationTimeline()
+    {
+        var userId = currentUser.UserId;
+        if (string.IsNullOrWhiteSpace(userId))
+            return Unauthorized();
+
+        try
+        {
+            return Ok(membershipBL.GetCgOverviewTimeline(userId));
+        }
+        catch (Exception exception)
+        {
+            logger.LogError(exception, "Unable to load the CG application timeline for the current user.");
+            return BadRequest(new { message = "Unable to load application timeline." });
+        }
+    }
+
+    [HttpGet("review-application")]
+    public IActionResult GetReviewApplication()
+    {
+        var userId = currentUser.UserId;
+        if (string.IsNullOrWhiteSpace(userId))
+            return Unauthorized();
+
+        try
+        {
+            var result = membershipBL.GetReviewApplication(userId);
+            return Ok(result);
+        }
+        catch (Exception exception)
+        {
+            logger.LogError(exception, "Unable to load review data for the current user.");
+            return BadRequest(new { message = "Unable to load review data." });
+        }
+    }
+
+    [HttpPost("submit-application")]
+    public IActionResult SubmitApplication([FromBody] SubmitApplicationDTO? request)
+    {
+        var userId = currentUser.UserId;
+        if (string.IsNullOrWhiteSpace(userId))
+            return Unauthorized();
+        if (request is null || request.MembershipTypeId <= 0)
+            return BadRequest(new { message = "Membership type is required." });
+
+        var result = membershipBL.SubmitCompGradApplication(userId, request.MembershipTypeId, request.ContinueWithCg);
+        return result.icon == JsonIconEnum.error.ToString()
+            ? BadRequest(result)
+            : Ok(result);
     }
 }

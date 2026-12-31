@@ -93,7 +93,7 @@ namespace CPRS_Data_Access_Layer.Models
 
             modelBuilder.Entity<Address>(entity => 
             {
-                entity.Property(e => e.Address1).HasColumnName("Address");
+                entity.Property(e => e.Address1).HasColumnName("Address").IsRequired(false);
 
                 entity.HasOne(d => d.City)
                     .WithMany(p => p.Address)
@@ -596,6 +596,7 @@ namespace CPRS_Data_Access_Layer.Models
             modelBuilder.Entity<PersonDocument>(entity =>
             {
                 entity.Property(e => e.CnicFront).IsRequired();
+                entity.Property(e => e.CnicBack).IsRequired(false);
 
                 entity.Property(e => e.EntryDate).HasColumnType("date");
 
@@ -764,6 +765,7 @@ namespace CPRS_Data_Access_Layer.Models
                 entity.Property(e => e.EntryDate).HasColumnType("date");
 
                 entity.Property(e => e.MarkSheet).IsRequired();
+                entity.Property(e => e.Certificate).IsRequired(false);
 
                 entity.HasOne(d => d.Undergraduate)
                     .WithMany(p => p.UndergraduateDocument)

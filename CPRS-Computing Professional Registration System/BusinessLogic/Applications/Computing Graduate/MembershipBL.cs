@@ -1,4 +1,4 @@
-﻿using DTO.DropDown;
+using DTO.DropDown;
 using System;
 using System.Collections.Generic;
 using System.Text;
@@ -78,7 +78,7 @@ namespace CPRS_Business_Logic.Membership
 
 
 
-        public JsonReturnDTO SubmitCompGradApplication(string userId, int memTypeId)
+        public JsonReturnDTO SubmitCompGradApplication(string userId, int memTypeId, bool continueWithCg = false)
         {
 
             using (CPRS_DatabaseContext db = new CPRS_DatabaseContext())
@@ -111,6 +111,42 @@ namespace CPRS_Business_Logic.Membership
                             UndergraduateQualification underGrad12;
                             GraduateQualification gradInfo;
 
+                            // Check for existing membership or applications in other categories
+                            var existingMembership = db.MembershipApplication
+                                .Where(m => m.PersonId == person.Id
+                                    && m.MembershipCatId != (short)MembershipCategoryEnum.Computing_Graduate
+                                    && m.Status != (short)MemApplicationStatusEnum.Account_Activation)
+                                .FirstOrDefault();
+
+                            if (existingMembership != null)
+                            {
+                                return new JsonReturnDTO
+                                {
+                                    icon = JsonIconEnum.error.ToString(),
+                                    title = "Unable to submit application!",
+                                    message = "You already have an active membership or application in another category. Only one membership request is allowed across Computing Graduate, Professional, Fellow, and Associate."
+                                };
+                            }
+
+                            var latestCgApplication = db.MembershipApplication
+                                .Where(m => m.PersonId == person.Id
+                                    && m.MembershipCatId == (short)MembershipCategoryEnum.Computing_Graduate)
+                                .OrderByDescending(m => m.CreatedDate)
+                                .ThenByDescending(m => m.Id)
+                                .Select(m => new { m.Status, m.Islocked })
+                                .FirstOrDefault();
+                            if (latestCgApplication != null &&
+                                (latestCgApplication.Status == (short)MemApplicationStatusEnum.Application_Submission ||
+                                 latestCgApplication.Islocked == true))
+                            {
+                                return new JsonReturnDTO
+                                {
+                                    icon = JsonIconEnum.error.ToString(),
+                                    title = "Application already submitted!",
+                                    message = "Your application has already been submitted. You cannot submit it again."
+                                };
+                            }
+
                             // FIRST Check membership type is "Computer Graduate" application of "LOGGED-IN USER" which is "pending" state and "unlocked"
                             var membership = db.MembershipApplication
                                 .Where(m => m.PersonId == person.Id
@@ -122,6 +158,17 @@ namespace CPRS_Business_Logic.Membership
 
                             if (membership != null && membership.Status == (short)MemApplicationStatusEnum.Email_Verification)
                             {
+                                // Double-submit prevention: check if already in submission or later status
+                                if (membership.Islocked == true)
+                                {
+                                    return new JsonReturnDTO
+                                    {
+                                        icon = JsonIconEnum.error.ToString(),
+                                        title = "Application already submitted!",
+                                        message = "Your application has already been submitted. You cannot submit it again."
+                                    };
+                                }
+
                                 var applicationProgress = qualificationInfoBL.GetCgApplicationProgress(userId);
                                 if (applicationProgress.MissingSteps.Count > 0)
                                 {
@@ -442,6 +489,26 @@ namespace CPRS_Business_Logic.Membership
                                     return retModel;
                                 }
 
+                                // Check if eligible for CP (experience >= 5 years) - only if not continuing with CG
+                                if (!continueWithCg)
+                                {
+                                    var activeEmployment = db.JobExperience
+                                        .Where(m => m.PersonId == person.Id && m.Status == (short)StatusEnum.Active)
+                                        .OrderByDescending(m => m.Id)
+                                        .FirstOrDefault();
+
+                                    if (activeEmployment != null && activeEmployment.ExperienceInYear >= 5)
+                                    {
+                                        return new JsonReturnDTO()
+                                        {
+                                            icon = JsonIconEnum.warning.ToString(),
+                                            title = "You are eligible for CP!",
+                                            message = "You have 5 or more years of relevant computing experience. You are eligible to apply for Computing Professional membership. Click 'Apply for CP' to proceed, or 'Continue with CG' to submit as Computing Graduate.",
+                                            isCpEligible = true
+                                        };
+                                    }
+                                }
+
 
 
 
@@ -604,7 +671,7 @@ namespace CPRS_Business_Logic.Membership
                         // Transection roll back
                         trans.Rollback();
 
-                        Debug.Write(e);
+                        Console.Error.WriteLine(e);
                         JsonReturnDTO model = new JsonReturnDTO()
                         {
                             icon = JsonIconEnum.error.ToString(),
@@ -1041,11 +1108,13 @@ namespace CPRS_Business_Logic.Membership
                     model = qualificationInfoBL.GetReviewMatricInfo(userId);
                     retModel.MatricBoardName = model.MatricBoardName;
                     retModel.MatricCertificate = model.MatricCertificate;
-                    //retModel.MatricBatchYear = model.MatricBatchYear;
+                    retModel.MatricBatchYear = model.MatricBatchYear;
                     retModel.MatricPassingYear = model.MatricPassingYear;
                     retModel.MatricPercentage = model.MatricPercentage;
                     retModel.MatricTotalmarks = model.MatricTotalmarks;
                     retModel.MatricObtainedMarks = model.MatricObtainedMarks;
+                    retModel.MatricMarksheetDocument = model.MatricMarksheetDocument;
+                    retModel.MatricCertificateDocument = model.MatricCertificateDocument;
 
                     // inter info
                     model = qualificationInfoBL.GetReviewInterInfo(userId);
@@ -1066,6 +1135,7 @@ namespace CPRS_Business_Logic.Membership
                     model=qualificationInfoBL.GetEmploymentInfo(userId);
                     retModel.FYPProjectName = model.FYPProjectName;
                     retModel.EmploymentTypeId = model.EmploymentTypeId;
+                    retModel.EmploymentType = model.EmploymentType;
                     retModel.MinSalary = model.MinSalary;
                     retModel.MaxSalary = model.MaxSalary;
                     retModel.Designation = model.Designation;
@@ -1111,6 +1181,7 @@ namespace CPRS_Business_Logic.Membership
                     retModel.IsAttested = model.IsAttested;
                     retModel.IsTicketNumberRequired = model.IsTicketNumberRequired;
                     retModel.TicketNumber = model.TicketNumber;
+                    retModel.IsAccredited = model.IsAccredited;
 
                     return retModel;
 
@@ -1196,6 +1267,47 @@ namespace CPRS_Business_Logic.Membership
                 }
 
                 return applicationStatus;
+            }
+        }
+
+        public CgOverviewTimelineDTO? GetCgOverviewTimeline(string userId)
+        {
+            using (CPRS_DatabaseContext db = new CPRS_DatabaseContext())
+            {
+                var application = db.MembershipApplication
+                    .AsNoTracking()
+                    .Where(m => m.Person.LoginId == userId
+                        && m.MembershipCatId == (short)MembershipCategoryEnum.Computing_Graduate)
+                    .OrderByDescending(m => m.CreatedDate)
+                    .ThenByDescending(m => m.Id)
+                    .Select(m => new { m.Id, m.Status })
+                    .FirstOrDefault();
+
+                if (application == null)
+                {
+                    return null;
+                }
+
+                var verification = db.MemChangeSet
+                    .AsNoTracking()
+                    .Where(m => m.ApplicationId == application.Id
+                        && m.MemStatus.StatusNavigation.EnumId == (int)MemApplicationStatusEnum.Application_Verification
+                        && m.IsLatest == true)
+                    .OrderByDescending(m => m.EntryDate)
+                    .ThenByDescending(m => m.Id)
+                    .Select(m => new
+                    {
+                        m.Status,
+                        Comment = m.Status == (short)StatusEnum.Rejected ? m.Comment : null
+                    })
+                    .FirstOrDefault();
+
+                return new CgOverviewTimelineDTO
+                {
+                    ApplicationStatus = application.Status,
+                    VerificationStatus = verification?.Status,
+                    VerificationComment = verification?.Comment
+                };
             }
         }
 

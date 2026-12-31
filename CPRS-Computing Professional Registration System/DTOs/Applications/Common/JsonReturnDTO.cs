@@ -9,5 +9,6 @@ namespace DTO.JsonModel
         public string title { set; get; }
         public string icon { set; get; }
         public string message { set; get; }
+        public bool isCpEligible { get; set; } = false;
     }
 }

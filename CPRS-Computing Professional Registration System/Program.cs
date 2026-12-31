@@ -15,6 +15,7 @@ using CPRS_Computing_Professional_Registration_System.BusinessLogic.Applications
 using CPRS_Computing_Professional_Registration_System.Interfaces.Applications.ComputingGraduate;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Data.SqlClient;
+
 // Application startup configures services and middleware; controller actions handle incoming API requests.
 var builder = WebApplication.CreateBuilder(args);
 
@@ -74,7 +75,8 @@ builder.Services.AddCors(options => options.AddPolicy("Frontend", policy =>
         .AllowCredentials()));
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
 builder.Services.AddOpenApi();
-
+builder.Services.AddScoped<CPRS_Computing_Professional_Registration_System.BusinessLogic.Applications.ComputingGraduate.QualificationBL>();
+builder.Services.AddScoped<Interfaces.Membership.IMembershipBL, CPRS_Business_Logic.Membership.MembershipBL>();
 var app = builder.Build();
 
 

@@ -21,7 +21,12 @@ import {
     saveIdentityDocuments,
     saveIntermediateInformation,
     saveMatricInformation,
+    getReviewApplication,
+    submitCgApplication,
+    type ReviewApplicationData,
 } from './api'
+import { SubmissionTypeDialog } from './SubmissionTypeDialog'
+import { CpEligibilityDialog } from './CpEligibilityDialog'
 
 export type Draft = Record<string, string>
 
@@ -286,6 +291,7 @@ export function MembershipApplication({ membership, draft, readOnly = false, onC
     const [isLoadingProgress, setIsLoadingProgress] = useState(false)
     const [missingCgSteps, setMissingCgSteps] = useState(['Personal details', 'Mailing address', 'Domicile Address', 'Identity documents', 'Matric / O-Level', 'Intermediate / A-Level', 'Undergraduate qualification', 'Employment information'])
     const [savedCgAccreditation, setSavedCgAccreditation] = useState<boolean | null>(null)
+    const [isCgApplicationSubmitted, setIsCgApplicationSubmitted] = useState(false)
     const [isLoadingBasicInfo, setIsLoadingBasicInfo] = useState(false)
     const [isLoadingMailingInfo, setIsLoadingMailingInfo] = useState(false)
     const [isLoadingMailingOptions, setIsLoadingMailingOptions] = useState(false)
@@ -310,6 +316,12 @@ export function MembershipApplication({ membership, draft, readOnly = false, onC
     const [domicileDistrictOptions, setDomicileDistrictOptions] = useState<AddressOption[]>([])
     const [domicileCityOptions, setDomicileCityOptions] = useState<AddressOption[]>([])
     const domicileOptionRequestRef = useRef(0)
+    const [showSubmissionTypeDialog, setShowSubmissionTypeDialog] = useState(false)
+    const [showCpEligibilityDialog, setShowCpEligibilityDialog] = useState(false)
+    const [isSubmittingApplication, setIsSubmittingApplication] = useState(false)
+    const [selectedMembershipTypeId, setSelectedMembershipTypeId] = useState(0)
+    const [reviewData, setReviewData] = useState<ReviewApplicationData | null>(null)
+    const [isLoadingReview, setIsLoadingReview] = useState(false)
     const headingRef = useRef<HTMLHeadingElement>(null)
     const draftRef = useRef(draft)
     const onChangeRef = useRef(onChange)
@@ -318,6 +330,206 @@ export function MembershipApplication({ membership, draft, readOnly = false, onC
     onChangeRef.current = onChange
     const steps = applicationSteps(membership)
     const step = steps[index]
+    useEffect(() => {
+        if (membership !== 'Computing Graduate' || (step.id !== 'review' && !readOnly) || reviewData) return
+        let active = true
+        setIsLoadingReview(true)
+        getReviewApplication()
+            .then((data) => {
+                if (active) setReviewData(data)
+            })
+            .catch((error: unknown) => {
+                if (active) setFormError(error instanceof Error ? error.message : 'Unable to load review data.')
+            })
+            .finally(() => {
+                if (active) setIsLoadingReview(false)
+            })
+        return () => { active = false }
+    }, [step.id, membership, readOnly, reviewData])
+
+    const handleMembershipTypeSelect = async (typeId: number) => {
+        if (!declared) {
+            setShowSubmissionTypeDialog(false)
+            setFormError('Please accept the declaration before submitting your application.')
+            return
+        }
+        setFormError('')
+        setIsSubmittingApplication(true)
+        setShowSubmissionTypeDialog(false)
+        setSelectedMembershipTypeId(typeId)
+        try {
+            const response = await submitCgApplication({ membershipTypeId: typeId })
+            if (response.isCpEligible) {
+                setShowCpEligibilityDialog(true)
+                setIsSubmittingApplication(false)
+            } else {
+                setFormError('')
+                onSubmit()
+            }
+        } catch (error) {
+            setFormError(error instanceof Error ? error.message : 'Unable to submit application. Please try again.')
+            setShowSubmissionTypeDialog(true)
+            setIsSubmittingApplication(false)
+        }
+    }
+
+    const handleApplyForCp = () => {
+        setShowCpEligibilityDialog(false)
+        setFormError('CP membership is coming soon. Please check back later.')
+    }
+
+    const handleContinueWithCg = async () => {
+        setFormError('')
+        setShowCpEligibilityDialog(false)
+        try {
+            const response = await submitCgApplication({ membershipTypeId: selectedMembershipTypeId, continueWithCg: true })
+            if (response.isCpEligible) {
+                setFormError('Unable to submit application.')
+                setShowCpEligibilityDialog(true)
+                setIsSubmittingApplication(false)
+            } else {
+                setFormError('')
+                onSubmit()
+            }
+        } catch (error) {
+            setFormError(error instanceof Error ? error.message : 'Unable to submit application. Please try again.')
+            setShowCpEligibilityDialog(true)
+            setIsSubmittingApplication(false)
+        }
+    }
+
+    const ReviewStepContent = () => {
+        if (isLoadingReview) {
+            return <p className="wizard-save-note" role="status">Loading all saved information…</p>
+        }
+        if (!reviewData) {
+            return <p className="wizard-error" role="alert">Unable to load review data.</p>
+        }
+
+        const shown = (value: string | null | undefined) => value?.trim() || '—'
+        const uploadStatus = (value: string | null | undefined) => value ? 'Uploaded' : 'Not uploaded'
+        const isAccredited = reviewData.isAccredited === null ? '—' : reviewData.isAccredited ? 'Yes' : 'No'
+        const employed = reviewData.isEmployed ? 'Yes' : 'No'
+
+        return (
+            <div className="review-content space-y-6">
+                <section className="review-section">
+                    <h3 className="text-lg font-semibold mb-3">Basic information</h3>
+                    <div className="grid grid-cols-2 gap-4 text-sm">
+                        <div>Name: <strong>{shown(reviewData.applicantName)}</strong></div>
+                        <div>Father’s name: <strong>{shown(reviewData.fatherName)}</strong></div>
+                        <div>Mother’s name: <strong>{shown(reviewData.motherName)}</strong></div>
+                        <div>CNIC / Passport: <strong>{shown(reviewData.cnic)}</strong></div>
+                        <div>Date of birth: <strong>{shown(reviewData.dob)}</strong></div>
+                        <div>Email: <strong>{shown(reviewData.email)}</strong></div>
+                        <div>Nationality: <strong>{shown(reviewData.nationality)}</strong></div>
+                        <div>Phone: <strong>{shown(reviewData.phoneNumber)}</strong></div>
+                        <div>Religion: <strong>{shown(reviewData.religion)}</strong></div>
+                        <div>Gender: <strong>{shown(reviewData.gender)}</strong></div>
+                    </div>
+                </section>
+
+                <section className="review-section">
+                    <h3 className="text-lg font-semibold mb-3">Mailing address</h3>
+                    <div className="grid grid-cols-2 gap-4 text-sm">
+                        <div>Address: <strong>{shown(reviewData.address)}</strong></div>
+                        <div>City: <strong>{shown(reviewData.city)}</strong></div>
+                        <div>District: <strong>{shown(reviewData.district)}</strong></div>
+                        <div>Province: <strong>{shown(reviewData.province)}</strong></div>
+                        <div>Country: <strong>{shown(reviewData.country)}</strong></div>
+                    </div>
+                </section>
+
+                <section className="review-section">
+                    <h3 className="text-lg font-semibold mb-3">Domicile</h3>
+                    <div className="grid grid-cols-2 gap-4 text-sm">
+                        <div>Address: <strong>{shown(reviewData.permanentAddress)}</strong></div>
+                        <div>City: <strong>{shown(reviewData.domicileCity)}</strong></div>
+                        <div>District: <strong>{shown(reviewData.domicileDistrict)}</strong></div>
+                        <div>Province: <strong>{shown(reviewData.domicileProvince)}</strong></div>
+                        <div>Country: <strong>{shown(reviewData.domicileCountry)}</strong></div>
+                    </div>
+                </section>
+
+                <section className="review-section">
+                    <h3 className="text-lg font-semibold mb-3">Documents</h3>
+                    <div className="grid grid-cols-2 gap-4 text-sm">
+                        <div>Profile photo: <strong>{uploadStatus(reviewData.profilePhoto)}</strong></div>
+                        <div>CNIC front: <strong>{uploadStatus(reviewData.cnicFrontSide)}</strong></div>
+                        <div>CNIC back: <strong>{uploadStatus(reviewData.cnicBackSide)}</strong></div>
+                    </div>
+                </section>
+
+                <section className="review-section">
+                    <h3 className="text-lg font-semibold mb-3">Matric / O-Level</h3>
+                    <div className="grid grid-cols-2 gap-4 text-sm">
+                        <div>Board: <strong>{shown(reviewData.matricBoardName)}</strong></div>
+                        <div>Qualification: <strong>{shown(reviewData.matricCertificate)}</strong></div>
+                        <div>Batch year: <strong>{shown(reviewData.matricBatchYear)}</strong></div>
+                        <div>Passing year: <strong>{shown(reviewData.matricPassingYear)}</strong></div>
+                        <div>Percentage: <strong>{shown(reviewData.matricPercentage)}</strong></div>
+                        <div>Obtained marks: <strong>{shown(reviewData.matricObtainedMarks)}</strong></div>
+                        <div>Total marks: <strong>{shown(reviewData.matricTotalmarks)}</strong></div>
+                        <div>Marksheet: <strong>{uploadStatus(reviewData.matricMarksheetDocument)}</strong></div>
+                        <div>Certificate: <strong>{uploadStatus(reviewData.matricCertificateDocument)}</strong></div>
+                    </div>
+                </section>
+
+                <section className="review-section">
+                    <h3 className="text-lg font-semibold mb-3">Intermediate / A-Level</h3>
+                    <div className="grid grid-cols-2 gap-4 text-sm">
+                        <div>Board: <strong>{shown(reviewData.interBoardName)}</strong></div>
+                        <div>Qualification: <strong>{shown(reviewData.interCertificate)}</strong></div>
+                        <div>Batch year: <strong>{shown(reviewData.interBatchYear)}</strong></div>
+                        <div>Passing year: <strong>{shown(reviewData.interPassingYear)}</strong></div>
+                        <div>Percentage: <strong>{shown(reviewData.interPercentage)}</strong></div>
+                        <div>Obtained marks: <strong>{shown(reviewData.interObtainedMarks)}</strong></div>
+                        <div>Total marks: <strong>{shown(reviewData.interTotalmarks)}</strong></div>
+                        <div>Marksheet: <strong>{uploadStatus(reviewData.interMarksheet)}</strong></div>
+                        <div>Certificate: <strong>{uploadStatus(reviewData.intermediateCertificate)}</strong></div>
+                    </div>
+                </section>
+
+                <section className="review-section">
+                    <h3 className="text-lg font-semibold mb-3">Bachelor</h3>
+                    <div className="grid grid-cols-2 gap-4 text-sm">
+                        <div>Institute: <strong>{shown(reviewData.institute)}</strong></div>
+                        <div>Program: <strong>{shown(reviewData.programCat)}</strong></div>
+                        <div>Institute type: <strong>{shown(reviewData.instituteType)}</strong></div>
+                        <div>Degree-awarding institute: <strong>{shown(reviewData.degreeAwardingInstituteName)}</strong></div>
+                        <div>Batch year: <strong>{shown(reviewData.intakeBatchYear)}</strong></div>
+                        <div>Session: <strong>{shown(reviewData.intakeBatchSession)}</strong></div>
+                        <div>Completion year: <strong>{shown(reviewData.passingYear)}</strong></div>
+                        <div>Obtained CGPA: <strong>{shown(reviewData.cgpa)}</strong></div>
+                        <div>Total CGPA: <strong>{shown(reviewData.totalCGPA)}</strong></div>
+                        <div>NCEAC accredited: <strong>{isAccredited}</strong></div>
+                        <div>HEC attested: <strong>{reviewData.isAttested ? 'Yes' : 'No'}</strong></div>
+                        {reviewData.isTicketNumberRequired && <div>HEC ticket number: <strong>{shown(reviewData.ticketNumber)}</strong></div>}
+                        <div>Transcript 1: <strong>{uploadStatus(reviewData.transcript1)}</strong></div>
+                        <div>Transcript 2: <strong>{uploadStatus(reviewData.transcript2Optional)}</strong></div>
+                        <div>Degree: <strong>{uploadStatus(reviewData.degree)}</strong></div>
+                    </div>
+                </section>
+
+                <section className="review-section">
+                    <h3 className="text-lg font-semibold mb-3">Employment</h3>
+                    <div className="grid grid-cols-2 gap-4 text-sm">
+                        <div>Currently employed: <strong>{employed}</strong></div>
+                        <div>Employer: <strong>{shown(reviewData.companyName || reviewData.otherCompanyName)}</strong></div>
+                        <div>FYP title: <strong>{shown(reviewData.fypProjectName)}</strong></div>
+                        <div>Employment type: <strong>{shown(reviewData.employmentType)}</strong></div>
+                        <div>Designation: <strong>{shown(reviewData.designation)}</strong></div>
+                        <div>Contact number: <strong>{shown(reviewData.contactNo)}</strong></div>
+                        <div>Experience: <strong>{reviewData.experience == null ? '—' : reviewData.experience}</strong></div>
+                        <div>Minimum salary: <strong>{reviewData.minSalary || '—'}</strong></div>
+                        <div>Maximum salary: <strong>{reviewData.maxSalary || '—'}</strong></div>
+                        <div>Joining date: <strong>{shown(reviewData.joiningDate)}</strong></div>
+                        <div>Leaving date: <strong>{shown(reviewData.leavingDate)}</strong></div>
+                    </div>
+                </section>
+            </div>
+        )
+    }
 
     useEffect(() => {
         if (membership !== 'Computing Graduate') return
@@ -329,6 +541,7 @@ export function MembershipApplication({ membership, draft, readOnly = false, onC
                 setCompleted(new Set(Object.entries(progress.steps).filter(([, isComplete]) => isComplete).map(([stepId]) => stepId)))
                 setMissingCgSteps(progress.missingSteps)
                 setSavedCgAccreditation(progress.isAccredited)
+                setIsCgApplicationSubmitted(progress.isSubmitted)
             })
             .catch((error: unknown) => {
                 if (active) setFormError(error instanceof Error ? error.message : 'Unable to load saved application progress.')
@@ -857,18 +1070,25 @@ export function MembershipApplication({ membership, draft, readOnly = false, onC
 
     const handleContinue = async (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault()
-        if (isLoadingProgress || isLoadingBasicInfo || isLoadingMailingInfo || isLoadingMailingOptions || isLoadingDomicile || isLoadingDocuments || isLoadingEducation || isLoadingEmployment || isLoadingGraduate) return
+        if (isLoadingProgress || isLoadingBasicInfo || isLoadingMailingInfo || isLoadingMailingOptions || isLoadingDomicile || isLoadingDocuments || isLoadingEducation || isLoadingEmployment || isLoadingGraduate || isLoadingReview) return
         if (step.id === 'review') {
+            if (membership === 'Computing Graduate' && isCgApplicationSubmitted) {
+                setFormError('Your application has already been submitted. You cannot submit it again.')
+                return
+            }
             if (membership === 'Computing Graduate' && missingCgSteps.length > 0) {
                 setFormError(`Complete these steps before submitting: ${missingCgSteps.join(', ')}.`)
                 return
             }
             const error = membership === 'Computing Graduate' ? '' : validateApplication()
-                if (error) {
-                    setFormError(error)
-                    return
-                }
-                if (declared) onSubmit()
+            if (error) {
+                setFormError(error)
+                return
+            }
+            if (membership === 'Computing Graduate' || declared) {
+                setFormError('')
+                setShowSubmissionTypeDialog(true)
+            }
             return
         }
         const error = validateStep()
@@ -984,6 +1204,7 @@ export function MembershipApplication({ membership, draft, readOnly = false, onC
                 setCompleted(new Set(Object.entries(progress.steps).filter(([, isComplete]) => isComplete).map(([stepId]) => stepId)))
                 setMissingCgSteps(progress.missingSteps)
                 setSavedCgAccreditation(progress.isAccredited)
+                setIsCgApplicationSubmitted(progress.isSubmitted)
             } catch (error) {
                 setFormError(error instanceof Error ? error.message : 'Unable to refresh saved application progress.')
                 return
@@ -1014,7 +1235,9 @@ export function MembershipApplication({ membership, draft, readOnly = false, onC
                 <div className="panel-heading">
                     <div><h2>Submitted application details</h2><p>This form is view-only because the application has been submitted.</p></div>
                 </div>
-                <ReviewSummary draft={draft} membership={membership} steps={steps} readOnly savedCgAccreditation={savedCgAccreditation} />
+                {membership === 'Computing Graduate'
+                    ? <ReviewStepContent />
+                    : <ReviewSummary draft={draft} membership={membership} steps={steps} readOnly savedCgAccreditation={savedCgAccreditation} />}
                 <div className="wizard-actions">
                     <span className="wizard-save-note"><ShieldCheck size={14} /> Submitted application · View only</span>
                     <button type="button" className="button-secondary" onClick={onCancel}><ArrowLeft size={15} /> Back to overview</button>
@@ -1087,9 +1310,9 @@ export function MembershipApplication({ membership, draft, readOnly = false, onC
                     </fieldset>
                 )}
 
-                {step.id === 'review' ? (
+                {step.id === 'review' && membership !== 'Computing Graduate' ? (
                     <ReviewSummary draft={draft} membership={membership} steps={steps} onEdit={goTo} savedCgAccreditation={savedCgAccreditation} />
-                ) : (
+                ) : step.id !== 'review' ? (
                     fields.length > 0 && (
                         <div className="wizard-grid">
                             {fields.map((field) => {
@@ -1136,7 +1359,9 @@ export function MembershipApplication({ membership, draft, readOnly = false, onC
                             })}
                         </div>
                     )
-                )}
+                ) : null}
+
+                {step.id === 'review' && membership === 'Computing Graduate' && <ReviewStepContent />}
 
                 {isLoadingBasicInfo && <p className="wizard-save-note" role="status">Loading saved personal information…</p>}
                 {isLoadingMailingInfo && <p className="wizard-save-note" role="status">Loading saved mailing information…</p>}
@@ -1153,19 +1378,44 @@ export function MembershipApplication({ membership, draft, readOnly = false, onC
                 {step.id === 'review' && membership === 'Computing Graduate' && missingCgSteps.length > 0 && (
                     <p className="wizard-error" role="alert">Complete these steps before submitting: {missingCgSteps.join(', ')}.</p>
                 )}
+
                 {step.id === 'review' && (
                     <label className="wizard-check wizard-declaration">
-                        <input type="checkbox" required checked={declared} onChange={(event) => setDeclared(event.target.checked)} />
+                        <input type="checkbox" required={membership !== 'Computing Graduate'} checked={declared} onChange={(event) => setDeclared(event.target.checked)} />
                         <span>I declare that the information provided is true and correct to the best of my knowledge, and I understand that false information may lead to rejection.</span>
                     </label>
                 )}
 
                 <div className="wizard-actions">
                     {index === 0 ? <button type="button" className="button-secondary" onClick={onCancel}>Cancel</button> : <button type="button" className="button-secondary" onClick={() => goTo(index - 1)}><ArrowLeft size={15} /> Back</button>}
-                    <span className="wizard-save-note"><ShieldCheck size={14} /> Draft kept in this preview session</span>
-                    <button type="submit" className="button-primary" disabled={isSaving || isLoadingProgress || isLoadingBasicInfo || isLoadingMailingInfo || isLoadingMailingOptions || isLoadingDomicile || isLoadingDocuments || isLoadingEducation || isLoadingEmployment || isLoadingGraduate || (step.id === 'review' && membership === 'Computing Graduate' && missingCgSteps.length > 0)}>{isLoadingProgress || isLoadingBasicInfo || isLoadingMailingInfo || isLoadingMailingOptions || isLoadingDomicile || isLoadingDocuments || isLoadingEducation || isLoadingEmployment || isLoadingGraduate ? 'Loading…' : isSaving ? 'Saving…' : step.id === 'review' ? <>Submit application <Check size={15} /></> : <>Save & continue <ArrowRight size={15} /></>}</button>
+                    {step.id === 'review' && membership === 'Computing Graduate' && isCgApplicationSubmitted
+                        ? <span className="wizard-save-note" role="status">Your Computing Graduate application has already been submitted.</span>
+                        : <span className="wizard-save-note"><ShieldCheck size={14} /> Draft kept in this preview session</span>}
+                    {step.id === 'review' && membership === 'Computing Graduate' && isCgApplicationSubmitted
+                        ? null
+                        : <button type="submit" className="button-primary" disabled={isSaving || isLoadingProgress || isLoadingBasicInfo || isLoadingMailingInfo || isLoadingMailingOptions || isLoadingDomicile || isLoadingDocuments || isLoadingEducation || isLoadingEmployment || isLoadingGraduate || isLoadingReview || (step.id === 'review' && membership === 'Computing Graduate' && missingCgSteps.length > 0)}>{isLoadingProgress || isLoadingBasicInfo || isLoadingMailingInfo || isLoadingMailingOptions || isLoadingDomicile || isLoadingDocuments || isLoadingEducation || isLoadingEmployment || isLoadingGraduate || isLoadingReview ? 'Loading…' : isSaving ? 'Saving…' : step.id === 'review' ? <>Submit application <Check size={15} /></> : <>Save & continue <ArrowRight size={15} /></>}</button>}
                 </div>
             </form>
+
+            <SubmissionTypeDialog
+                isOpen={showSubmissionTypeDialog}
+                isSubmitting={isSubmittingApplication}
+                error={showSubmissionTypeDialog ? formError : undefined}
+                onCancel={() => {
+                    setShowSubmissionTypeDialog(false)
+                    setIsSubmittingApplication(false)
+                }}
+                onSelect={handleMembershipTypeSelect}
+            />
+
+            <CpEligibilityDialog
+                isOpen={showCpEligibilityDialog}
+                isLoading={isSubmittingApplication}
+                error={showCpEligibilityDialog ? formError : undefined}
+                onClose={() => setShowCpEligibilityDialog(false)}
+                onApplyForCp={handleApplyForCp}
+                onContinueWithCg={handleContinueWithCg}
+            />
         </div>
     )
 }

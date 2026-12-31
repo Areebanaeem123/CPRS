@@ -12,6 +12,7 @@ namespace CPRS_Computing_Professional_Registration_System.Interfaces.Application
     public interface IQualificationBL
     {
         Task<bool> HasExistingCgApplicationAsync(string userId, CancellationToken cancellationToken);
+        Task<string> GetCgApplicationCardStateAsync(string userId, CancellationToken cancellationToken);
         Task<StringReturnDTO> ApplyForCG(string UserId, AddGraduationInfoDTO model, CancellationToken cancellationToken);
         MatricInformationDTO GetMatricInfo(string userId);
         InterInformationDTO GetInterInfo(string userId);

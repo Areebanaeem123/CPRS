@@ -14,7 +14,7 @@ namespace CPRS_Data_Access_Layer.Models
         }
 
         public int Id { get; set; }
-        public string Address1 { get; set; }
+        public string? Address1 { get; set; }
         public long? CityId { get; set; }
         public int? DistrictId { get; set; }
         public long? RegionId { get; set; }

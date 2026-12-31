@@ -45,6 +45,40 @@ namespace CPRS_Computing_Professional_Registration_System.BusinessLogic.Applicat
                     cancellationToken);
         }
 
+        public async Task<string> GetCgApplicationCardStateAsync(string userId, CancellationToken cancellationToken)
+        {
+            await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+            var application = await db.MembershipApplication
+                .AsNoTracking()
+                .Where(candidate => candidate.Person.LoginId == userId &&
+                    candidate.MembershipCatId == (short)MembershipCategoryEnum.Computing_Graduate)
+                .OrderByDescending(candidate => candidate.CreatedDate)
+                .ThenByDescending(candidate => candidate.Id)
+                .Select(candidate => new { candidate.Id, candidate.Status, candidate.Islocked })
+                .FirstOrDefaultAsync(cancellationToken);
+
+            if (application is null)
+                return "notApplied";
+
+            var hasRejectedOrCancelledLatestChange = await db.MemChangeSet
+                .AsNoTracking()
+                .AnyAsync(change => change.ApplicationId == application.Id &&
+                    change.IsLatest == true &&
+                    (change.Status == (short)StatusEnum.Rejected ||
+                     change.Status == (short)StatusEnum.InActive),
+                    cancellationToken);
+
+            if (hasRejectedOrCancelledLatestChange)
+                return "existing";
+            if (application.Islocked == true || application.Status == (short)MemApplicationStatusEnum.Application_Submission)
+                return "submitted";
+            if (application.Status == (short)MemApplicationStatusEnum.Account_Activation ||
+                application.Status == (short)MemApplicationStatusEnum.Email_Verification)
+                return "started";
+
+            return "existing";
+        }
+
         public async Task<StringReturnDTO> ApplyForCG(
             string UserId,
             AddGraduationInfoDTO model,
@@ -1822,8 +1856,8 @@ namespace CPRS_Computing_Professional_Registration_System.BusinessLogic.Applicat
                             model.MatricBoardName = qualification.Board?.Name?.Trim();
                         if (qualification.ProgramCatId != null)
                             model.MatricCertificate = qualification.ProgramCat?.Name?.Trim();
-                        //if (qualification.InTakeBatchYear != null)
-                        //    model.MatricBatchYear = qualification.InTakeBatchYear.ToString();
+                        if (qualification.InTakeBatchYear != null)
+                            model.MatricBatchYear = qualification.InTakeBatchYear.ToString();
                         if (qualification.PassingYear != null)
                             model.MatricPassingYear = qualification.PassingYear.ToString();
                         if (qualification.Percentage != null)
@@ -1834,6 +1868,18 @@ namespace CPRS_Computing_Professional_Registration_System.BusinessLogic.Applicat
                         if (qualification.ObtainedMarks != null)
                             model.MatricObtainedMarks = qualification.ObtainedMarks.ToString();
 
+                        var qualificationDoc = db.UndergraduateDocument
+                            .AsNoTracking()
+                            .Where(document => document.UndergraduateId == qualification.Id &&
+                                document.Status == (short)StatusEnum.Active)
+                            .OrderByDescending(document => document.EntryDate)
+                            .ThenByDescending(document => document.Id)
+                            .Select(document => new { document.MarkSheet, document.Certificate })
+                            .FirstOrDefault();
+                        if (qualificationDoc?.MarkSheet is { Length: > 0 })
+                            model.MatricMarksheetDocument = $"data:image;base64,{Convert.ToBase64String(qualificationDoc.MarkSheet)}";
+                        if (qualificationDoc?.Certificate is { Length: > 0 })
+                            model.MatricCertificateDocument = $"data:image;base64,{Convert.ToBase64String(qualificationDoc.Certificate)}";
                     }
 
                     return model;
@@ -1916,39 +1962,42 @@ namespace CPRS_Computing_Professional_Registration_System.BusinessLogic.Applicat
             {
                 using (CPRS_DatabaseContext db = new CPRS_DatabaseContext())
                 {
-
-
                     var qualification = db.GraduateQualification
                         .AsNoTracking()
-                        .Include(m => m.Institute)
-                        .Include(m => m.ProgramCat)
-                        .Include(m => m.DegreeAwarding)
                         .Where(m => m.Qualification.Person.LoginId == userId
                             && m.ProgramCat.ProgramLevel.StudyYears == 16)
                         .OrderByDescending(m => m.Id)
+                        .Select(m => new
+                        {
+                            m.Id,
+                            m.InstituteId,
+                            InstituteName = m.Institute.Name ?? "",
+                            m.ProgramCatId,
+                            ProgramName = m.ProgramCat.Name ?? "",
+                            m.IsAffiliated,
+                            m.DegreeAwardingId,
+                            DegreeAwardingInstituteName = m.DegreeAwarding == null ? "" : m.DegreeAwarding.Name ?? "",
+                            m.IntakeBatchYear,
+                            m.IntakeBatchSession,
+                            m.CompletionYear,
+                            m.ObtainedCgpa,
+                            m.TotalCgpa,
+                            m.HecAttestedDegree,
+                            m.HecticketNumber,
+                            m.IsAccreditated
+                        })
                         .FirstOrDefault();
+
                     if (qualification != null)
                     {
-
-
                         if (qualification.InstituteId != null)
-                        {
-                            //var qual = db.Institute.SingleOrDefault(m => m.Id == qualification.InstituteId);
-                            model.Institute = qualification.Institute?.Name;
-
-                        }
+                            model.Institute = qualification.InstituteName ?? "";
                         if (qualification.ProgramCatId != null)
-                        {
-                            //var qual = db.Institute.SingleOrDefault(m => m.Id == qualification.InstituteId);
-                            model.ProgramCat = qualification.ProgramCat?.Name;
-                        }
+                            model.ProgramCat = qualification.ProgramName ?? "";
                         if (qualification.IsAffiliated != null)
                             model.InstituteType = qualification.IsAffiliated != false ? "Affiliated" : "Campus";
-
                         if (qualification.DegreeAwardingId != null)
-                        {
-                            model.DegreeAwardingInstituteName = qualification.DegreeAwarding?.Name;
-                        }
+                            model.DegreeAwardingInstituteName = qualification.DegreeAwardingInstituteName ?? "";
                         if (qualification.IntakeBatchYear != null)
                             model.IntakeBatchYear = qualification.IntakeBatchYear.ToString();
                         if (qualification.IntakeBatchSession != null)
@@ -1958,28 +2007,14 @@ namespace CPRS_Computing_Professional_Registration_System.BusinessLogic.Applicat
                         if (qualification.ObtainedCgpa != null)
                             model.CGPA = String.Format("{0:.##}", qualification.ObtainedCgpa).ToString();
                         if (qualification.TotalCgpa != null)
-
                             model.TotalCGPA = qualification.TotalCgpa.ToString();
-                        if (qualification.HecAttestedDegree != null)
-                            model.IsAttested = qualification.HecAttestedDegree;
+                        model.IsAttested = qualification.HecAttestedDegree;
                         if (qualification.HecticketNumber != null)
                             model.TicketNumber = qualification.HecticketNumber;
-
+                        model.IsAccredited = qualification.IsAccreditated;
                     }
 
-                    //var attestedDegree = db.MembershipApplication.Where(m=> m.Person.LoginId == userId).FirstOrDefault();
-                    //if(attestedDegree != null )
-                    //{
-                    //    if (attestedDegree.RegStudId == null || attestedDegree.RegStudId == 0)
-                    //    {
-                    //        model.IsTicketNumberRequired = true;
-                    //    }
-                    //    else
-                    //    {
-                    //        model.IsTicketNumberRequired = false;
-                    //    }
-                    //}
-                    model.IsTicketNumberRequired = true;
+                    model.IsTicketNumberRequired = qualification?.HecAttestedDegree == true;
 
                     var qualificationDoc = qualification == null
                         ? null
@@ -1989,19 +2024,21 @@ namespace CPRS_Computing_Professional_Registration_System.BusinessLogic.Applicat
                                 && m.Status == (short)StatusEnum.Active)
                             .OrderByDescending(m => m.EntryDate)
                             .ThenByDescending(m => m.Id)
+                            .Select(m => new
+                            {
+                                m.Transcript1,
+                                m.Transcript2,
+                                m.Degree
+                            })
                             .FirstOrDefault();
-                    if (qualificationDoc != null)
-                    {
-                        if (qualificationDoc.Transcript1 != null && qualificationDoc.Transcript1.Count() != 0)
-                            model.Transcript1 = String.Format("data:image;base64,{0}", Convert.ToBase64String(qualificationDoc.Transcript1));
-                        if (qualificationDoc.Transcript2 != null && qualificationDoc.Transcript2.Count() != 0)
-                            model.Transcript2Optional = String.Format("data:image;base64,{0}", Convert.ToBase64String(qualificationDoc.Transcript2));
-                        if (qualificationDoc.Degree != null && qualificationDoc.Degree.Count() != 0)
-                            model.Degree = String.Format("data:image;base64,{0}", Convert.ToBase64String(qualificationDoc.Degree));
-                    }
+                    if (qualificationDoc?.Transcript1 is { Length: > 0 } transcript1)
+                        model.Transcript1 = String.Format("data:image;base64,{0}", Convert.ToBase64String(transcript1));
+                    if (qualificationDoc?.Transcript2 is { Length: > 0 } transcript2)
+                        model.Transcript2Optional = String.Format("data:image;base64,{0}", Convert.ToBase64String(transcript2));
+                    if (qualificationDoc?.Degree is { Length: > 0 } degree)
+                        model.Degree = String.Format("data:image;base64,{0}", Convert.ToBase64String(degree));
 
                     return model;
-
                 }
             }
             catch (Exception e)
@@ -2030,6 +2067,24 @@ namespace CPRS_Computing_Professional_Registration_System.BusinessLogic.Applicat
                     ["experience"] = false
                 }
             };
+
+            var membershipApplication = db.MembershipApplication
+                .AsNoTracking()
+                .Where(application => application.Person.LoginId == userId &&
+                    application.MembershipCatId == (short)MembershipCategoryEnum.Computing_Graduate)
+                .OrderByDescending(application => application.CreatedDate)
+                .ThenByDescending(application => application.Id)
+                .Select(application => new { application.Id, application.Status, application.Islocked })
+                .FirstOrDefault();
+            var hasRejectedOrCancelledLatestChange = membershipApplication is not null &&
+                db.MemChangeSet.AsNoTracking().Any(change =>
+                    change.ApplicationId == membershipApplication.Id &&
+                    change.IsLatest == true &&
+                    (change.Status == (short)StatusEnum.Rejected ||
+                     change.Status == (short)StatusEnum.InActive));
+            progress.IsSubmitted = membershipApplication is not null && !hasRejectedOrCancelledLatestChange &&
+                (membershipApplication.Status == (short)MemApplicationStatusEnum.Application_Submission ||
+                 membershipApplication.Islocked == true);
 
             var person = db.Person
                 .AsNoTracking()
@@ -2262,11 +2317,14 @@ namespace CPRS_Computing_Professional_Registration_System.BusinessLogic.Applicat
                         //{
                         //    model.IsTicketNumberRequired = true;
                         //}
-                        if (experience.ExperienceInYear != null)
+                        model.Experience = experience.ExperienceInYear;
+                        model.EmploymentType = experience.ContractTypeId switch
                         {
-                        model.Experience= (int)experience.ExperienceInYear;
-
-                        }
+                            1 => "Full-time",
+                            2 => "Part-time",
+                            3 => "Temporary",
+                            _ => null
+                        };
                         
                         if (experience.CompanyId != null)
                         {

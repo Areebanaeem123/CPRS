@@ -162,6 +162,7 @@ export type CgApplicationProgress = {
     steps: Record<string, boolean>
     missingSteps: string[]
     isAccredited: boolean | null
+    isSubmitted: boolean
 }
 
 export type CgEmploymentCompany = AddressLookupOption
@@ -303,6 +304,11 @@ export const getCgAasLookups = () =>
 export const getCgApplicationExists = () =>
     request<{ exists: boolean }>('/api/computing-graduate/application-exists')
 
+export type CgApplicationCardState = 'notApplied' | 'started' | 'submitted' | 'existing'
+
+export const getCgApplicationCardState = () =>
+    request<{ state: CgApplicationCardState }>('/api/computing-graduate/application-card-state')
+
 export const applyForCG = (payload: ApplyForCGPayload) =>
     request<{ isError: boolean; message: string }>('/api/computing-graduate/apply', payload)
 
@@ -438,3 +444,98 @@ export const getCurrentUser = async (): Promise<AuthUser | null> => {
 }
 
 export const logout = () => request<void>('/api/auth/logout', {})
+
+export type ReviewApplicationData = {
+    applicantName: string | null
+    fatherName: string | null
+    motherName: string | null
+    cnic: string | null
+    dob: string | null
+    email: string | null
+    nationality: string | null
+    phoneNumber: string | null
+    religion: string | null
+    gender: string | null
+    address: string | null
+    city: string | null
+    district: string | null
+    province: string | null
+    country: string | null
+    isPakistani: boolean
+    permanentAddress: string | null
+    domicileCity: string | null
+    domicileDistrict: string | null
+    domicileProvince: string | null
+    domicileCountry: string | null
+    profilePhoto: string | null
+    cnicFrontSide: string | null
+    cnicBackSide: string | null
+    matricBoardName: string | null
+    matricCertificate: string | null
+    matricBatchYear: string | null
+    matricPassingYear: string | null
+    matricPercentage: string | null
+    matricTotalmarks: string | null
+    matricObtainedMarks: string | null
+    matricMarksheetDocument: string | null
+    matricCertificateDocument: string | null
+    interBoardName: string | null
+    interCertificate: string | null
+    interBatchYear: string | null
+    interPassingYear: string | null
+    interPercentage: string | null
+    interMarksheet: string | null
+    intermediateCertificate: string | null
+    interTotalmarks: string | null
+    interObtainedMarks: string | null
+    institute: string | null
+    programCat: string | null
+    instituteType: string | null
+    degreeAwardingInstituteName: string | null
+    intakeBatchYear: string | null
+    intakeBatchSession: string | null
+    passingYear: string | null
+    cgpa: string | null
+    totalCGPA: string | null
+    transcript1: string | null
+    transcript2Optional: string | null
+    degree: string | null
+    isAttested: boolean
+    isTicketNumberRequired: boolean
+    ticketNumber: string | null
+    isAccredited: boolean | null
+    companyId: number
+    companyName: string | null
+    fypProjectName: string | null
+    otherCompanyName: string | null
+    employmentTypeId: number
+    employmentType: string | null
+    designation: string | null
+    contactNo: string | null
+    maxSalary: number
+    minSalary: number
+    joiningDate: string | null
+    leavingDate: string | null
+    experience: number | null
+    isEmployed: boolean
+}
+
+export const getReviewApplication = () =>
+    request<ReviewApplicationData>('/api/computing-graduate/review-application')
+
+export type CgOverviewTimeline = {
+    applicationStatus: number | null
+    verificationStatus: number | null
+    verificationComment: string | null
+}
+
+export const getCgOverviewTimeline = () =>
+    request<CgOverviewTimeline | null>('/api/computing-graduate/application-timeline')
+
+export type SubmitApplicationPayload = {
+    membershipTypeId: number
+    continueWithCg?: boolean
+}
+
+export const submitCgApplication = (payload: SubmitApplicationPayload) =>
+    request<{ title: string; icon: string; message: string; isCpEligible?: boolean }>('/api/computing-graduate/submit-application', payload)

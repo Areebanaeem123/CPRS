@@ -8,7 +8,7 @@ namespace CPRS_Data_Access_Layer.Models
         public int Id { get; set; }
         public int UndergraduateId { get; set; }
         public byte[] MarkSheet { get; set; }
-        public byte[] Certificate { get; set; }
+        public byte[]? Certificate { get; set; }
         public DateTime EntryDate { get; set; }
         public short Status { get; set; }
 

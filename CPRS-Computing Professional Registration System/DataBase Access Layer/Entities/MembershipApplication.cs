@@ -25,7 +25,7 @@ namespace CPRS_Data_Access_Layer.Models
         public short? Status { get; set; }
         public bool? IsUrgent { get; set; }
         public bool? Islocked { get; set; }
-        public string Comments { get; set; }
+        public string? Comments { get; set; }
         public int? VerificationStatus { get; set; }
 
         public virtual MembershipJobExperience MemJobExperience { get; set; }
