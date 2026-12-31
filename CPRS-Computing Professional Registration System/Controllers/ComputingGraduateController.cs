@@ -13,6 +13,8 @@ using Interfaces.Address;
     using Microsoft.AspNetCore.Mvc;
     using ReturnCodes;
     using CPRS_Business_Logic.ApiInfrastructure.Client;
+using Microsoft.AspNetCore.Http;
+using System.IO;
 
 namespace CPRS_Computing_Professional_Registration_System.Controllers;
 
@@ -410,6 +412,35 @@ public sealed class ComputingGraduateController(
         {
             logger.LogError(exception, "Unable to load the CG fee challan for the current user.");
             return BadRequest(new { message = "Unable to load the fee challan." });
+        }
+    }
+
+    [HttpPost("fee-challan/paid-copy")]
+    [RequestSizeLimit(600 * 1024)]
+    public async Task<IActionResult> SubmitCgPaidChallan(
+        [FromForm] IFormFile? paidChallan,
+        [FromForm] string? bankAddress,
+        CancellationToken cancellationToken)
+    {
+        var userId = currentUser.UserId;
+        if (string.IsNullOrWhiteSpace(userId))
+            return Unauthorized();
+        if (paidChallan is null || paidChallan.Length == 0)
+            return BadRequest(new { message = "A paid challan image is required." });
+        if (paidChallan.Length > 500 * 1024)
+            return BadRequest(new { message = "The paid challan image must be 500 KB or smaller." });
+
+        try
+        {
+            await using var buffer = new MemoryStream();
+            await paidChallan.CopyToAsync(buffer, cancellationToken);
+            var result = membershipBL.SubmitCgPaidChallan(userId, buffer.ToArray(), paidChallan.ContentType, bankAddress);
+            return result.icon == JsonIconEnum.error.ToString() ? BadRequest(result) : Ok(result);
+        }
+        catch (Exception exception)
+        {
+            logger.LogError(exception, "Unable to submit the CG paid challan for the current user.");
+            return StatusCode(StatusCodes.Status500InternalServerError, new { message = "Unable to submit the paid challan. Please try again." });
         }
     }
 

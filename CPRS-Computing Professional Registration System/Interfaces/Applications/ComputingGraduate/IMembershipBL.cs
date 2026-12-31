@@ -19,6 +19,7 @@ namespace Interfaces.Membership
         ReviewApplicationDTO GetReviewApplication(string userId);
         CgOverviewTimelineDTO? GetCgOverviewTimeline(string userId);
         CgFeeChallanDTO? GetCgFeeChallan(string userId);
+        JsonReturnDTO SubmitCgPaidChallan(string userId, byte[] paidChallan, string contentType, string? bankAddress);
         // Renewal
         JsonReturnDTO ApplyForRenewal(string userId, int memTypeId);
         ApplicationStatusDTO GetApplicationStatusForRenewalCG(string userId);

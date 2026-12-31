@@ -675,6 +675,12 @@ div.metric-card { display: flex; width: 100%; flex-direction: column; align-item
 .cg-fee-deadline { margin: 8px 0 0; color: #9a6c00; font-size: 13px; font-weight: 600; }
 .cg-fee-column-actions { display: grid; gap: 9px; margin-top: 18px; }
 .cg-fee-column-actions button { width: 100%; min-height: 42px; justify-content: center; }
+.cg-paid-challan-form { display: grid; gap: 8px; margin-top: 16px; padding: 14px; border: 1px solid var(--line); border-radius: 8px; background: #fbfcfc; }
+.cg-paid-challan-form label { color: #405766; font-size: 13px; font-weight: 600; }
+.cg-paid-challan-form input[type="file"], .cg-paid-challan-form input[type="text"] { width: 100%; min-height: 40px; padding: 8px; border: 1px solid #dfe6e8; border-radius: 6px; background: #fff; color: #405766; font: inherit; }
+.cg-paid-challan-form small { color: #73818c; font-size: 12px; }
+.cg-paid-challan-form button { min-height: 42px; justify-content: center; }
+.cg-paid-challan-form button:disabled { cursor: not-allowed; opacity: .55; }
 .cg-fee-column button:disabled { cursor: not-allowed; opacity: .55; }
 .cg-timeline-item.complete .cg-timeline-marker { border-color: #31976c; background: #e7f5ed; color: #238054; }
 .cg-timeline-item.complete .cg-timeline-status { color: #238054; }

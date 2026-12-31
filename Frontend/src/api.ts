@@ -254,11 +254,12 @@ function extractMessage(data: unknown): string | undefined {
 async function request<T>(path: string, body?: unknown): Promise<T> {
     let response: Response
     try {
+        const isFormData = typeof FormData !== 'undefined' && body instanceof FormData
         response = await fetch(`${API_BASE_URL}${path}`, {
             method: body === undefined ? 'GET' : 'POST',
             credentials: 'include',
-            headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
-            body: body === undefined ? undefined : JSON.stringify(body),
+            headers: body === undefined || isFormData ? undefined : { 'Content-Type': 'application/json' },
+            body: body === undefined ? undefined : isFormData ? body : JSON.stringify(body),
         })
     } catch {
         throw new ApiError(`Unable to reach the server at ${API_BASE_URL}. Make sure the backend is running.`)
@@ -546,10 +547,20 @@ export type CgFeeChallan = {
     applicantIdentity: string | null
     membershipType: string | null
     duration: string | null
+    canUploadPaidChallan: boolean
+    feeVerificationStatus: number | null
+    feeVerificationComment: string | null
 }
 
 export const getCgFeeChallan = () =>
     request<CgFeeChallan>('/api/computing-graduate/fee-challan')
+
+export const submitCgPaidChallan = (file: File, bankAddress: string) => {
+    const form = new FormData()
+    form.append('paidChallan', file)
+    form.append('bankAddress', bankAddress)
+    return request<{ title: string; icon: string; message: string }>('/api/computing-graduate/fee-challan/paid-copy', form)
+}
 
 export type SubmitApplicationPayload = {
     membershipTypeId: number

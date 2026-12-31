@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { MembershipApplication, type Draft } from './MembershipApplication'
 import { EligibilityDialog } from './EligibilityDialog'
-import { applyForCG, forgotPassword, getBasicInformation as getBasicInformationApi, getCgApplicationCardState, getCgApplicationExists, getCgFeeChallan, getCgOverviewTimeline, getMailingCities, getMailingDistricts, getMailingInformation as getMailingInformationApi, getMailingProvinces, getCurrentUser, login, logout, register, resetPassword, saveBasicInformation as saveBasicInformationApi, saveMailingInformation as saveMailingInformationApi, type AddressLookupOption, type AuthUser, type BasicInfoPayload, type CgApplicationCardState, type CgFeeChallan as CgFeeChallanData, type CgOverviewTimeline as CgOverviewTimelineData, type MailingInfoPayload } from './api'
+import { applyForCG, forgotPassword, getBasicInformation as getBasicInformationApi, getCgApplicationCardState, getCgApplicationExists, getCgFeeChallan, getCgOverviewTimeline, getMailingCities, getMailingDistricts, getMailingInformation as getMailingInformationApi, getMailingProvinces, getCurrentUser, login, logout, register, resetPassword, saveBasicInformation as saveBasicInformationApi, saveMailingInformation as saveMailingInformationApi, submitCgPaidChallan, type AddressLookupOption, type AuthUser, type BasicInfoPayload, type CgApplicationCardState, type CgFeeChallan as CgFeeChallanData, type CgOverviewTimeline as CgOverviewTimelineData, type MailingInfoPayload } from './api'
 import {
   ArrowLeft,
   ArrowRight,
@@ -324,6 +324,12 @@ function App() {
   const [cgOverviewTimelineError, setCgOverviewTimelineError] = useState('')
   const [cgFeeChallan, setCgFeeChallan] = useState<CgFeeChallanData | null>(null)
   const [cgFeeChallanError, setCgFeeChallanError] = useState('')
+  const [paidChallanFile, setPaidChallanFile] = useState<File | null>(null)
+  const [paidChallanBankAddress, setPaidChallanBankAddress] = useState('')
+  const [paidChallanError, setPaidChallanError] = useState('')
+  const [paidChallanMessage, setPaidChallanMessage] = useState('')
+  const [paidChallanSubmitting, setPaidChallanSubmitting] = useState(false)
+  const [paidChallanInputKey, setPaidChallanInputKey] = useState(0)
   const [isViewingSubmittedCgApplication, setIsViewingSubmittedCgApplication] = useState(false)
   const activeApplication = applications.find((application) => application.id === activeApplicationId)
 
@@ -384,6 +390,31 @@ function App() {
     setSearch('')
   }
 
+  const handlePaidChallanSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!cgFeeChallan?.canUploadPaidChallan || !paidChallanFile || paidChallanSubmitting) return
+
+    setPaidChallanSubmitting(true)
+    setPaidChallanError('')
+    setPaidChallanMessage('')
+    try {
+      const result = await submitCgPaidChallan(paidChallanFile, paidChallanBankAddress)
+      setPaidChallanMessage(result.message)
+      setPaidChallanFile(null)
+      setPaidChallanInputKey((key) => key + 1)
+      setCgFeeChallan((current) => current ? { ...current, canUploadPaidChallan: false, feeVerificationStatus: 2 } : current)
+      try {
+        setCgFeeChallan(await getCgFeeChallan())
+      } catch (refreshError) {
+        setCgFeeChallanError(errorMessage(refreshError))
+      }
+    } catch (error) {
+      setPaidChallanError(errorMessage(error))
+    } finally {
+      setPaidChallanSubmitting(false)
+    }
+  }
+
   useEffect(() => {
     if (!hasEnteredPortal || section !== 'Overview') return
     let active = true
@@ -395,7 +426,7 @@ function App() {
       .then(async (timeline) => {
         if (!active) return
         setCgOverviewTimeline(timeline)
-        if (timeline?.applicationStatus !== 4 || timeline.verificationStatus !== 1) return
+        if ((timeline?.applicationStatus !== 4 && timeline?.applicationStatus !== 5) || timeline.verificationStatus !== 1) return
         try {
           const challan = await getCgFeeChallan()
           if (active) setCgFeeChallan(challan)
@@ -767,7 +798,7 @@ function App() {
             )}
 
             {cgOverviewTimeline && (
-              cgOverviewTimeline.applicationStatus === 4 && cgOverviewTimeline.verificationStatus === 1 ? (
+              (cgOverviewTimeline.applicationStatus === 4 || cgOverviewTimeline.applicationStatus === 5) && cgOverviewTimeline.verificationStatus === 1 ? (
                 <div className="cg-accepted-overview">
                   <section className="panel cg-application-summary" aria-labelledby="cg-application-summary-heading">
                     <div className="cg-summary-heading">
@@ -779,8 +810,8 @@ function App() {
                       <div><dt>Application ID</dt><dd>{cgFeeChallan?.applicationId ?? '—'}</dd></div>
                       <div><dt>Submitted On</dt><dd>{cgFeeChallan?.submittedOn ? new Date(cgFeeChallan.submittedOn).toLocaleDateString() : '—'}</dd></div>
                     </dl>
-                    <div className="cg-progress-heading"><strong>Progress</strong><span>4 of 7 Stages</span></div>
-                    <div className="cg-progress-track" role="progressbar" aria-label="Application progress" aria-valuemin={0} aria-valuemax={7} aria-valuenow={4}><span /></div>
+                    <div className="cg-progress-heading"><strong>Progress</strong><span>{cgOverviewTimeline.applicationStatus === 5 ? '5 of 7 Stages' : '4 of 7 Stages'}</span></div>
+                    <div className="cg-progress-track" role="progressbar" aria-label="Application progress" aria-valuemin={0} aria-valuemax={7} aria-valuenow={cgOverviewTimeline.applicationStatus === 5 ? 5 : 4}><span style={{ width: cgOverviewTimeline.applicationStatus === 5 ? '71.43%' : '57.14%' }} /></div>
                     <ol className="cg-vertical-timeline">
                       {cgOverviewTimelineStages.map((stage) => {
                         const stageState = cgTimelineStageState(stage.id, cgOverviewTimeline)
@@ -806,8 +837,52 @@ function App() {
                     </div>
                     <div className="cg-fee-details cg-fee-column-details"><div><span>Challan Amount</span><strong>{cgFeeChallan?.amount == null ? '—' : new Intl.NumberFormat('en-PK').format(cgFeeChallan.amount)}</strong></div></div>
                     <p className="cg-fee-deadline">Submit fee details within 15 days</p>
+                    {cgFeeChallan?.feeVerificationStatus === 2 && <p className="cg-fee-deadline" role="status">Your fee details are awaiting verification.</p>}
+                    {cgFeeChallan?.feeVerificationStatus === 1 && <p className="entry-success" role="status">Your fee payment has been verified.</p>}
+                    {cgFeeChallan?.feeVerificationStatus === 3 && cgFeeChallan.feeVerificationComment && <p className="wizard-error" role="alert">Fee payment rejected: {cgFeeChallan.feeVerificationComment}</p>}
+                    {paidChallanMessage && <p className="entry-success" role="status">{paidChallanMessage}</p>}
+                    {cgFeeChallan?.canUploadPaidChallan && (
+                      <form className="cg-paid-challan-form" onSubmit={handlePaidChallanSubmit}>
+                        <label htmlFor="cg-paid-challan-file">Upload paid challan image <span className="required-star">*</span></label>
+                        <input
+                          key={paidChallanInputKey}
+                          id="cg-paid-challan-file"
+                          type="file"
+                          accept=".jpg,.jpeg,.png,image/jpeg,image/png"
+                          required
+                          aria-describedby="cg-paid-challan-file-help"
+                          onChange={(event) => {
+                            const file = event.currentTarget.files?.[0] ?? null
+                            setPaidChallanError('')
+                            setPaidChallanFile(null)
+                            if (!file) return
+                            if (file.size === 0 || file.size > 500 * 1024) {
+                              setPaidChallanError('The image must be 500 KB or smaller.')
+                              return
+                            }
+                            const extension = file.name.split('.').pop()?.toLowerCase()
+                            if (!['jpg', 'jpeg', 'png'].includes(extension ?? '') || (file.type && !['image/jpeg', 'image/png'].includes(file.type))) {
+                              setPaidChallanError('Choose a JPG or PNG image.')
+                              return
+                            }
+                            setPaidChallanFile(file)
+                          }}
+                        />
+                        <small id="cg-paid-challan-file-help">Required. JPG or PNG, maximum size 500 KB.</small>
+                        <label htmlFor="cg-paid-challan-address">Bank address (optional)</label>
+                        <input
+                          id="cg-paid-challan-address"
+                          type="text"
+                          value={paidChallanBankAddress}
+                          onChange={(event) => setPaidChallanBankAddress(event.currentTarget.value)}
+                        />
+                        {paidChallanError && <p className="wizard-error" role="alert">{paidChallanError}</p>}
+                        <button type="submit" className="button-primary" disabled={!paidChallanFile || paidChallanSubmitting}>
+                          {paidChallanSubmitting ? 'Submitting…' : 'Submit Paid Challan'}
+                        </button>
+                      </form>
+                    )}
                     <div className="cg-fee-column-actions">
-                      <button type="button" className="button-primary" disabled>Upload Paid Challan</button>
                       <button type="button" className="button-secondary" disabled>View Payment Instructions</button>
                     </div>
                   </section>

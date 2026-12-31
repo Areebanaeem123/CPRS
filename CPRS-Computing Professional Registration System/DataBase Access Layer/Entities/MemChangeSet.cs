@@ -9,7 +9,7 @@ namespace CPRS_Data_Access_Layer.Models
         public int ApplicationId { get; set; }
         public int MemStatusId { get; set; }
         public int? ApprovedBy { get; set; }
-        public string Comment { get; set; }
+        public string? Comment { get; set; }
         public DateTime? EntryDate { get; set; }
         public short Status { get; set; }
         public bool? IsLatest { get; set; }

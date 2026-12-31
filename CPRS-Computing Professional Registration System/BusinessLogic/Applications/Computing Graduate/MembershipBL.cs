@@ -1,6 +1,7 @@
 using DTO.DropDown;
 using System;
 using System.Collections.Generic;
+using System.Data;
 using System.Text;
 using CPRS_Data_Access_Layer.Models;
 using System.Linq;
@@ -1250,18 +1251,18 @@ namespace CPRS_Business_Logic.Membership
                             break;
                         case MemApplicationStatusEnum.Application_Verification:
                             applicationStatus.ApplicationVerification = status.Value.Status;
-                            applicationStatus.ApplicationVerificationMessage = status.Value.Comment;
+                            applicationStatus.ApplicationVerificationMessage = status.Value.Comment ?? string.Empty;
                             break;
                         case MemApplicationStatusEnum.FeeChallan_Submission:
                             applicationStatus.FeeSubmission = status.Value.Status;
                             break;
                         case MemApplicationStatusEnum.Fee_Verification:
                             applicationStatus.FeeVerification = status.Value.Status;
-                            applicationStatus.FeeVerficationMessage = status.Value.Comment;
+                            applicationStatus.FeeVerficationMessage = status.Value.Comment ?? string.Empty;
                             break;
                         case MemApplicationStatusEnum.NCEAC_No_Allotment:
                             applicationStatus.NoAllotment = status.Value.Status;
-                            applicationStatus.NoAllotmentMessage = status.Value.Comment;
+                            applicationStatus.NoAllotmentMessage = status.Value.Comment ?? string.Empty;
                             break;
                     }
                 }
@@ -1332,7 +1333,9 @@ namespace CPRS_Business_Logic.Membership
                     })
                     .FirstOrDefault();
 
-                if (application == null || application.Status != (short)MemApplicationStatusEnum.Application_Verification)
+                if (application == null ||
+                    (application.Status != (short)MemApplicationStatusEnum.Application_Verification &&
+                     application.Status != (short)MemApplicationStatusEnum.FeeChallan_Submission))
                 {
                     return null;
                 }
@@ -1390,6 +1393,19 @@ namespace CPRS_Business_Logic.Membership
                     .ThenByDescending(m => m.Id)
                     .Select(m => m.IsLifetime)
                     .FirstOrDefault();
+                var feeVerification = db.MemChangeSet
+                    .AsNoTracking()
+                    .Where(m => m.ApplicationId == application.Id
+                        && m.MemStatus.StatusNavigation.EnumId == (int)MemApplicationStatusEnum.Fee_Verification
+                        && m.IsLatest == true)
+                    .OrderByDescending(m => m.EntryDate)
+                    .ThenByDescending(m => m.Id)
+                    .Select(m => new { m.Status, m.Comment })
+                    .FirstOrDefault();
+                var hasPaidChallan = bankDetail != null && db.BankDetailChallan
+                    .AsNoTracking()
+                    .Any(m => m.BankDetailId == bankDetail.Id
+                        && (m.Status == null || m.Status != (short)StatusEnum.InActive));
 
                 return new CgFeeChallanDTO
                 {
@@ -1407,9 +1423,165 @@ namespace CPRS_Business_Logic.Membership
                         ? application.Cnic
                         : application.PassportNumber,
                     MembershipType = application.MembershipType,
-                    Duration = duration.HasValue ? (duration.Value ? "Life Time" : "1 Year") : null
+                    Duration = duration.HasValue ? (duration.Value ? "Life Time" : "1 Year") : null,
+                    CanUploadPaidChallan = bankDetail != null &&
+                        (feeVerification?.Status == (short)StatusEnum.Rejected ||
+                         (feeVerification == null && !hasPaidChallan)),
+                    FeeVerificationStatus = feeVerification?.Status,
+                    FeeVerificationComment = feeVerification?.Status == (short)StatusEnum.Rejected
+                        ? feeVerification.Comment
+                        : null
                 };
             }
+        }
+
+        public JsonReturnDTO SubmitCgPaidChallan(string userId, byte[] paidChallan, string contentType, string? bankAddress)
+        {
+            if (string.IsNullOrWhiteSpace(userId))
+            {
+                return new JsonReturnDTO { icon = JsonIconEnum.error.ToString(), title = "Unable to submit fee details.", message = "Sign in before submitting fee details." };
+            }
+            if (!IsValidPaidChallanImage(paidChallan, contentType))
+            {
+                return new JsonReturnDTO { icon = JsonIconEnum.error.ToString(), title = "Unable to submit fee details.", message = "Upload a JPG or PNG image that is 500 KB or smaller." };
+            }
+
+            using var db = new CPRS_DatabaseContext();
+            using var transaction = db.Database.BeginTransaction(IsolationLevel.Serializable);
+
+            var application = db.MembershipApplication
+                .Where(m => m.Person.LoginId == userId
+                    && m.MembershipCatId == (short)MembershipCategoryEnum.Computing_Graduate)
+                .OrderByDescending(m => m.CreatedDate)
+                .ThenByDescending(m => m.Id)
+                .FirstOrDefault();
+            if (application == null ||
+                (application.Status != (short)MemApplicationStatusEnum.Application_Verification &&
+                 application.Status != (short)MemApplicationStatusEnum.FeeChallan_Submission))
+            {
+                return new JsonReturnDTO { icon = JsonIconEnum.error.ToString(), title = "Unable to submit fee details.", message = "Only an accepted Computing Graduate application can receive fee details." };
+            }
+
+            var applicationVerification = db.MemChangeSet
+                .Where(m => m.ApplicationId == application.Id
+                    && m.MemStatus.StatusNavigation.EnumId == (int)MemApplicationStatusEnum.Application_Verification
+                    && m.IsLatest == true)
+                .OrderByDescending(m => m.EntryDate)
+                .ThenByDescending(m => m.Id)
+                .Select(m => (short?)m.Status)
+                .FirstOrDefault();
+            if (applicationVerification != (short)StatusEnum.Active)
+            {
+                return new JsonReturnDTO { icon = JsonIconEnum.error.ToString(), title = "Unable to submit fee details.", message = "Only an accepted Computing Graduate application can receive fee details." };
+            }
+
+            var bankDetail = db.BankDetails
+                .Where(m => m.ApplicationId == application.Id
+                    && m.Status != (short)StatusEnum.InActive
+                    && m.BankType.Status == (short)StatusEnum.Active
+                    && m.BankType.IsUsed == true)
+                .OrderByDescending(m => m.EntryDate)
+                .ThenByDescending(m => m.Id)
+                .FirstOrDefault();
+            if (bankDetail == null)
+            {
+                return new JsonReturnDTO { icon = JsonIconEnum.error.ToString(), title = "Unable to submit fee details.", message = "The accepted application does not have an active fee challan." };
+            }
+
+            var feeVerification = db.MemChangeSet
+                .Where(m => m.ApplicationId == application.Id
+                    && m.MemStatus.StatusNavigation.EnumId == (int)MemApplicationStatusEnum.Fee_Verification
+                    && m.IsLatest == true)
+                .OrderByDescending(m => m.EntryDate)
+                .ThenByDescending(m => m.Id)
+                .FirstOrDefault();
+            var isRejectedResubmission = feeVerification?.Status == (short)StatusEnum.Rejected;
+            var hasPaidChallan = db.BankDetailChallan.Any(m => m.BankDetailId == bankDetail.Id
+                && (m.Status == null || m.Status != (short)StatusEnum.InActive));
+            if (!isRejectedResubmission && (feeVerification != null || hasPaidChallan))
+            {
+                return new JsonReturnDTO { icon = JsonIconEnum.error.ToString(), title = "Unable to submit fee details.", message = "Fee details have already been submitted or are being verified." };
+            }
+
+            var feeSubmissionStatusId = db.MembershipStatusLevel
+                .Where(m => m.MembershipCatId == application.MembershipCatId
+                    && m.StatusNavigation.EnumId == (int)MemApplicationStatusEnum.FeeChallan_Submission)
+                .OrderBy(m => m.Id)
+                .Select(m => m.Id)
+                .FirstOrDefault();
+            var feeVerificationStatusId = db.MembershipStatusLevel
+                .Where(m => m.MembershipCatId == application.MembershipCatId
+                    && m.StatusNavigation.EnumId == (int)MemApplicationStatusEnum.Fee_Verification)
+                .OrderBy(m => m.Id)
+                .Select(m => m.Id)
+                .FirstOrDefault();
+            if (feeSubmissionStatusId == 0 || feeVerificationStatusId == 0)
+            {
+                throw new InvalidOperationException("The fee-submission or fee-verification status is not configured.");
+            }
+
+            var now = DateTime.Now;
+            bankDetail.BankDetails1 = string.IsNullOrWhiteSpace(bankAddress) ? bankDetail.BankDetails1 : bankAddress.Trim();
+            db.BankDetailChallan.Add(new BankDetailChallan
+            {
+                PaidChallan = paidChallan,
+                EntryDate = now,
+                Status = (short)StatusEnum.Active,
+                BankDetailId = bankDetail.Id
+            });
+
+            var previousFeeSubmissions = db.MemChangeSet
+                .Where(m => m.ApplicationId == application.Id
+                    && m.MemStatus.StatusNavigation.EnumId == (int)MemApplicationStatusEnum.FeeChallan_Submission
+                    && m.IsLatest == true)
+                .ToList();
+            foreach (var previous in previousFeeSubmissions)
+            {
+                previous.IsLatest = false;
+            }
+            db.MemChangeSet.Add(new MemChangeSet
+            {
+                ApplicationId = application.Id,
+                MemStatusId = feeSubmissionStatusId,
+                Status = (short)StatusEnum.Active,
+                EntryDate = now,
+                IsLatest = true
+            });
+
+            if (feeVerification != null)
+            {
+                feeVerification.IsLatest = false;
+            }
+            db.MemChangeSet.Add(new MemChangeSet
+            {
+                ApplicationId = application.Id,
+                MemStatusId = feeVerificationStatusId,
+                Status = (short)StatusEnum.Pending,
+                EntryDate = now,
+                IsLatest = true
+            });
+
+            application.Status = (short)MemApplicationStatusEnum.FeeChallan_Submission;
+            db.SaveChanges();
+            transaction.Commit();
+            return new JsonReturnDTO
+            {
+                icon = JsonIconEnum.success.ToString(),
+                title = "Fee details submitted",
+                message = "Your paid challan has been submitted for verification."
+            };
+        }
+
+        private static bool IsValidPaidChallanImage(byte[]? file, string? contentType)
+        {
+            if (file is null || file.Length == 0 || file.Length > 500 * 1024)
+                return false;
+
+            var isJpeg = file.Length >= 3 && file[0] == 0xFF && file[1] == 0xD8 && file[2] == 0xFF;
+            var isPng = file.Length >= 8 && file.Take(8).SequenceEqual(
+                new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A });
+            return (isJpeg && string.Equals(contentType, "image/jpeg", StringComparison.OrdinalIgnoreCase)) ||
+                (isPng && string.Equals(contentType, "image/png", StringComparison.OrdinalIgnoreCase));
         }
 
         // for renewal
@@ -1474,30 +1646,30 @@ namespace CPRS_Business_Logic.Membership
                             break;
                         case MemApplicationStatusEnum.Application_Verification:
                             applicationStatus.ApplicationVerification = status.Status;
-                            applicationStatus.ApplicationVerificationMessage = status.Comment;
+                            applicationStatus.ApplicationVerificationMessage = status.Comment ?? string.Empty;
                             break;
                         case MemApplicationStatusEnum.FeeChallan_Submission:
                             applicationStatus.FeeSubmission = status.Status;
                             break;
                         case MemApplicationStatusEnum.Fee_Verification:
                             applicationStatus.FeeVerification = status.Status;
-                            applicationStatus.FeeVerficationMessage = status.Comment;
+                            applicationStatus.FeeVerficationMessage = status.Comment ?? string.Empty;
                             break;
                         case MemApplicationStatusEnum.NCEAC_No_Allotment:
                             applicationStatus.NoAllotment = status.Status;
-                            applicationStatus.NoAllotmentMessage = status.Comment;
+                            applicationStatus.NoAllotmentMessage = status.Comment ?? string.Empty;
                             break;
                         case MemApplicationStatusEnum.Renewal_Fee_Challan_Submission:
                             applicationStatus.RenewalFeeChallanSubmission = status.Status;
-                            applicationStatus.RenewalFeeChallanSubmissionMessage = status.Comment;
+                            applicationStatus.RenewalFeeChallanSubmissionMessage = status.Comment ?? string.Empty;
                             break;
                         case MemApplicationStatusEnum.Renewal_Fee_Verification:
                             applicationStatus.RenewalFeeVerification = status.Status;
-                            applicationStatus.RenewalFeeVerificationMessage = status.Comment;
+                            applicationStatus.RenewalFeeVerificationMessage = status.Comment ?? string.Empty;
                             break;
                         case MemApplicationStatusEnum.Renewed:
                             applicationStatus.Renewed = status.Status;
-                            applicationStatus.RenewedMessage = status.Comment;
+                            applicationStatus.RenewedMessage = status.Comment ?? string.Empty;
                             break;
                     }
                 }
