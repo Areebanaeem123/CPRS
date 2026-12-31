@@ -29,10 +29,15 @@ public class EmailSender : IEmailSender
     {
         var client = new SmtpClient(host, port)
         {
-            Credentials = new NetworkCredential(userName, password),
             EnableSsl = enableSSL
         };
-        var mailMessage = new MailMessage(userName, email, subject, htmlMessage) { IsBodyHtml = true };
+        // Only authenticate when credentials are configured (e.g. local dev SMTP catcher needs none).
+        if (!string.IsNullOrWhiteSpace(userName))
+        {
+            client.Credentials = new NetworkCredential(userName, password);
+        }
+        var senderAddress = string.IsNullOrWhiteSpace(userName) ? "noreply@cprs.local" : userName;
+        var mailMessage = new MailMessage(senderAddress, email, subject, htmlMessage) { IsBodyHtml = true };
         if (!string.IsNullOrWhiteSpace(bcc))
         {
             mailMessage.Bcc.Add(bcc);
