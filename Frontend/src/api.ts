@@ -305,7 +305,7 @@ export const getCgAasLookups = () =>
 export const getCgApplicationExists = () =>
     request<{ exists: boolean }>('/api/computing-graduate/application-exists')
 
-export type CgApplicationCardState = 'notApplied' | 'started' | 'submitted' | 'existing'
+export type CgApplicationCardState = 'notApplied' | 'started' | 'submitted' | 'rejected' | 'existing'
 
 export const getCgApplicationCardState = () =>
     request<{ state: CgApplicationCardState }>('/api/computing-graduate/application-card-state')

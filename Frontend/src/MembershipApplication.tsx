@@ -283,7 +283,7 @@ const displayValue = (field: FieldDef, draft: Draft) => {
     return value.startsWith('data:image/') ? 'Uploaded' : value || '—'
 }
 
-export function MembershipApplication({ membership, draft, readOnly = false, onChange, onCancel, onSubmit, onLoadBasicInfo, onSaveBasicInfo, onLoadMailingInfo, onLoadMailingOptions, onSaveMailingInfo }: { membership: string; draft: Draft; readOnly?: boolean; onChange: (draft: Draft) => void; onCancel: () => void; onSubmit: () => void; onLoadBasicInfo: () => Promise<Draft>; onSaveBasicInfo: (draft: Draft) => Promise<void>; onLoadMailingInfo: () => Promise<MailingInfoLoad>; onLoadMailingOptions: (provinceId: string) => Promise<MailingLocationOptions>; onSaveMailingInfo: (draft: Draft) => Promise<void> }) {
+export function MembershipApplication({ membership, draft, readOnly = false, rejectionComment, onChange, onCancel, onSubmit, onLoadBasicInfo, onSaveBasicInfo, onLoadMailingInfo, onLoadMailingOptions, onSaveMailingInfo }: { membership: string; draft: Draft; readOnly?: boolean; rejectionComment?: string | null; onChange: (draft: Draft) => void; onCancel: () => void; onSubmit: () => void; onLoadBasicInfo: () => Promise<Draft>; onSaveBasicInfo: (draft: Draft) => Promise<void>; onLoadMailingInfo: () => Promise<MailingInfoLoad>; onLoadMailingOptions: (provinceId: string) => Promise<MailingLocationOptions>; onSaveMailingInfo: (draft: Draft) => Promise<void> }) {
     const [index, setIndex] = useState(0)
     const [completed, setCompleted] = useState<Set<string>>(new Set())
     const [declared, setDeclared] = useState(false)
@@ -1247,7 +1247,13 @@ export function MembershipApplication({ membership, draft, readOnly = false, onC
     }
 
     return (
-        <div className="wizard">
+        <>
+            {rejectionComment !== undefined && (
+                <p className="wizard-error cg-rejection-notice" role="alert">
+                    Application verification rejected: {rejectionComment?.trim() || 'No rejection reason was provided.'}
+                </p>
+            )}
+            <div className="wizard">
             <aside className="wizard-rail" aria-label="Application steps">
                 <div className="wizard-rail-head">
                     <span className="eyebrow">{membership.toUpperCase()}</span>
@@ -1396,6 +1402,7 @@ export function MembershipApplication({ membership, draft, readOnly = false, onC
                         : <button type="submit" className="button-primary" disabled={isSaving || isLoadingProgress || isLoadingBasicInfo || isLoadingMailingInfo || isLoadingMailingOptions || isLoadingDomicile || isLoadingDocuments || isLoadingEducation || isLoadingEmployment || isLoadingGraduate || isLoadingReview || (step.id === 'review' && membership === 'Computing Graduate' && missingCgSteps.length > 0)}>{isLoadingProgress || isLoadingBasicInfo || isLoadingMailingInfo || isLoadingMailingOptions || isLoadingDomicile || isLoadingDocuments || isLoadingEducation || isLoadingEmployment || isLoadingGraduate || isLoadingReview ? 'Loading…' : isSaving ? 'Saving…' : step.id === 'review' ? <>Submit application <Check size={15} /></> : <>Save & continue <ArrowRight size={15} /></>}</button>}
                 </div>
             </form>
+            </div>
 
             <SubmissionTypeDialog
                 isOpen={showSubmissionTypeDialog}
@@ -1416,7 +1423,7 @@ export function MembershipApplication({ membership, draft, readOnly = false, onC
                 onApplyForCp={handleApplyForCp}
                 onContinueWithCg={handleContinueWithCg}
             />
-        </div>
+        </>
     )
 }
 

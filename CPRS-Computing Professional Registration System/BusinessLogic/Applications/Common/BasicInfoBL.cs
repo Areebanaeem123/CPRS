@@ -14,6 +14,7 @@ using System.IO;
 using System.Diagnostics;
 using System.Data;
 using DTO.Membership;
+using CPRS_Business_Logic.Applications.Common;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Http;
 using System.Threading;
@@ -49,6 +50,7 @@ namespace CPRS_Business_Logic.Basic_Information
             if (person is null)
                 return new BasicInfoReadDTO();
 
+            var isRejectedCgApplication = CgRejectedApplication.GetLatestRejectedApplicationId(db, userId).HasValue;
             var applicantType = person.IsPakistani
                 ?? (!string.IsNullOrWhiteSpace(person.Cnic) ? true
                     : !string.IsNullOrWhiteSpace(person.PassportNumber) ? false : null);
@@ -67,11 +69,11 @@ namespace CPRS_Business_Logic.Basic_Information
                 IsPakistani = applicantType,
                 ReligionID = person.Religion,
                 GenderID = person.GenderId,
-                ApplicantNameLocked = !string.IsNullOrWhiteSpace(person.Name),
-                CNICLocked = !string.IsNullOrWhiteSpace(person.Cnic),
-                PassportNumberLocked = !string.IsNullOrWhiteSpace(person.PassportNumber),
-                EmailLocked = !string.IsNullOrWhiteSpace(person.Email),
-                ApplicantTypeLocked = applicantType.HasValue
+                ApplicantNameLocked = !isRejectedCgApplication && !string.IsNullOrWhiteSpace(person.Name),
+                CNICLocked = !isRejectedCgApplication && !string.IsNullOrWhiteSpace(person.Cnic),
+                PassportNumberLocked = !isRejectedCgApplication && !string.IsNullOrWhiteSpace(person.PassportNumber),
+                EmailLocked = !isRejectedCgApplication && !string.IsNullOrWhiteSpace(person.Email),
+                ApplicantTypeLocked = !isRejectedCgApplication && applicantType.HasValue
             };
         }
 
@@ -85,6 +87,7 @@ namespace CPRS_Business_Logic.Basic_Information
 
             await using var db = new CPRS_DatabaseContext();
             await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+            var isRejectedCgApplication = CgRejectedApplication.GetLatestRejectedApplicationId(db, userId).HasValue;
 
             var person = await db.Person
                 .AsNoTracking()
@@ -108,7 +111,7 @@ namespace CPRS_Business_Logic.Basic_Information
                 })
                 .SingleOrDefaultAsync(cancellationToken);
 
-            if (person?.Islocked == true)
+            if (person?.Islocked == true && !isRejectedCgApplication)
                 return Failure(StatusCodes.Status409Conflict, "your Personnal information is locked");
 
             var currentApplicantType = person?.IsPakistani
@@ -116,7 +119,7 @@ namespace CPRS_Business_Logic.Basic_Information
                     : !string.IsNullOrWhiteSpace(person.Cnic) ? true
                     : !string.IsNullOrWhiteSpace(person.PassportNumber) ? false : null);
 
-            if (person is not null
+            if (!isRejectedCgApplication && person is not null
                 && (HasLockedValueChanged(person.Name, model.ApplicantName)
                     || HasLockedValueChanged(person.Cnic, model.CNIC)
                     || HasLockedValueChanged(person.PassportNumber, model.PassportNumber)
@@ -202,7 +205,7 @@ namespace CPRS_Business_Logic.Basic_Information
             {
                 var affected = await db.Person
                     .Where(item => item.Id == person.Id
-                        && item.Islocked != true
+                        && (isRejectedCgApplication || item.Islocked != true)
                         && item.Name == person.Name
                         && item.FatherName == person.FatherName
                         && item.MotherName == person.MotherName
@@ -258,6 +261,7 @@ namespace CPRS_Business_Logic.Basic_Information
         public async Task<MailingInfoReadDTO> GetMailingInfoAsync(string userId, CancellationToken cancellationToken)
         {
             await using var db = new CPRS_DatabaseContext();
+            var isRejectedCgApplication = CgRejectedApplication.GetLatestRejectedApplicationId(db, userId).HasValue;
             return await db.Person
                 .AsNoTracking()
                 .Where(item => item.LoginId == userId)
@@ -268,7 +272,7 @@ namespace CPRS_Business_Logic.Basic_Information
                     DistrictID = item.MailingAddress == null ? 0 : item.MailingAddress.DistrictId ?? 0,
                     ProvinceID = item.MailingAddress == null ? 0 : (int)(item.MailingAddress.RegionId ?? 0),
                     CountryID = item.MailingAddress == null ? 0 : item.MailingAddress.CountryId ?? 0,
-                    IsLocked = item.Islocked == true
+                    IsLocked = item.Islocked == true && !isRejectedCgApplication
                 })
                 .SingleOrDefaultAsync(cancellationToken)
                 ?? new MailingInfoReadDTO();
@@ -289,6 +293,7 @@ namespace CPRS_Business_Logic.Basic_Information
                 return Failure(StatusCodes.Status400BadRequest, "Please give Correct Data");
 
             await using var db = new CPRS_DatabaseContext();
+            var isRejectedCgApplication = CgRejectedApplication.GetLatestRejectedApplicationId(db, userId).HasValue;
             var person = await db.Person
                 .AsNoTracking()
                 .Where(item => item.LoginId == userId)
@@ -311,7 +316,7 @@ namespace CPRS_Business_Logic.Basic_Information
 
             if (person is null)
                 return Failure(StatusCodes.Status404NotFound, "Unable to save the data.");
-            if (person.Islocked == true)
+            if (person.Islocked == true && !isRejectedCgApplication)
                 return Failure(StatusCodes.Status409Conflict, "your Personnal information is locked");
 
             if (person.MailingAddressId is null)
@@ -336,7 +341,7 @@ namespace CPRS_Business_Logic.Basic_Information
 
                 var linked = await db.Person
                     .Where(item => item.Id == person.Id
-                        && item.Islocked != true
+                        && (item.Islocked != true || isRejectedCgApplication)
                         && item.MailingAddressId == null)
                     .ExecuteUpdateAsync(setters => setters
                         .SetProperty(item => item.MailingAddressId, address.Id), cancellationToken);
@@ -367,7 +372,7 @@ namespace CPRS_Business_Logic.Basic_Information
 
             var affected = await db.Address
                 .Where(address => address.Id == person.MailingAddressId.Value
-                    && address.PersonMailingAddress.Any(item => item.Id == person.Id && item.Islocked != true)
+                    && address.PersonMailingAddress.Any(item => item.Id == person.Id && (item.Islocked != true || isRejectedCgApplication))
                     && address.Address1 == existingAddress.Address1
                     && address.CityId == existingAddress.CityId
                     && address.DistrictId == existingAddress.DistrictId
@@ -389,6 +394,7 @@ namespace CPRS_Business_Logic.Basic_Information
         public async Task<DomicileInfoReadDTO> GetDomicileAddressAsync(string userId, CancellationToken cancellationToken)
         {
             await using var db = new CPRS_DatabaseContext();
+            var isRejectedCgApplication = CgRejectedApplication.GetLatestRejectedApplicationId(db, userId).HasValue;
             return await db.Person
                 .AsNoTracking()
                 .Where(item => item.LoginId == userId)
@@ -399,7 +405,7 @@ namespace CPRS_Business_Logic.Basic_Information
                     DistrictID = item.DomicileDetail == null ? 0 : item.DomicileDetail.DistrictId ?? 0,
                     DomicileProvinceID = item.DomicileDetail == null ? 0 : (int)(item.DomicileDetail.RegionId ?? 0),
                     CountryID = item.DomicileDetail == null ? 0 : item.DomicileDetail.CountryId ?? 0,
-                    IsLocked = item.Islocked == true
+                    IsLocked = item.Islocked == true && !isRejectedCgApplication
                 })
                 .SingleOrDefaultAsync(cancellationToken)
                 ?? new DomicileInfoReadDTO();
@@ -421,6 +427,7 @@ namespace CPRS_Business_Logic.Basic_Information
                 return Failure(StatusCodes.Status400BadRequest, "Please give Correct Data");
 
             await using var db = new CPRS_DatabaseContext();
+            var isRejectedCgApplication = CgRejectedApplication.GetLatestRejectedApplicationId(db, userId).HasValue;
             var person = await db.Person
                 .AsNoTracking()
                 .Where(item => item.LoginId == userId)
@@ -443,7 +450,7 @@ namespace CPRS_Business_Logic.Basic_Information
 
             if (person is null)
                 return Failure(StatusCodes.Status404NotFound, "Unable to save the data.");
-            if (person.Islocked == true)
+            if (person.Islocked == true && !isRejectedCgApplication)
                 return Failure(StatusCodes.Status409Conflict, "your Personnal information is locked");
 
             var countryId = model.IsPakistani ? 165 : model.CountryID;
@@ -472,7 +479,7 @@ namespace CPRS_Business_Logic.Basic_Information
 
                 var linked = await db.Person
                     .Where(item => item.Id == person.Id
-                        && item.Islocked != true
+                        && (item.Islocked != true || isRejectedCgApplication)
                         && item.DomicileDetailId == null)
                     .ExecuteUpdateAsync(setters => setters
                         .SetProperty(item => item.DomicileDetailId, address.Id), cancellationToken);
@@ -502,7 +509,7 @@ namespace CPRS_Business_Logic.Basic_Information
 
             var affected = await db.Address
                 .Where(address => address.Id == person.DomicileDetailId.Value
-                    && address.PersonDomicileDetail.Any(item => item.Id == person.Id && item.Islocked != true)
+                    && address.PersonDomicileDetail.Any(item => item.Id == person.Id && (item.Islocked != true || isRejectedCgApplication))
                     && address.Address1 == existingAddress.Address1
                     && address.CityId == existingAddress.CityId
                     && address.DistrictId == existingAddress.DistrictId
@@ -535,15 +542,16 @@ namespace CPRS_Business_Logic.Basic_Information
                 || !IsValidImage(model.CnicBack, model.CnicBackContentType))
                 return UploadFailure("Files must be JPG or PNG images.");
 
-            using (CPRS_DatabaseContext db = new CPRS_DatabaseContext())
+                using (CPRS_DatabaseContext db = new CPRS_DatabaseContext())
             using (var trans = db.Database.BeginTransaction())
             {
                 try
                 {
+                    var isRejectedCgApplication = CgRejectedApplication.GetLatestRejectedApplicationId(db, userId).HasValue;
                     var person = db.Person.SingleOrDefault(item => item.LoginId == userId);
                     if (person is null)
                         return UploadFailure("Unable to find the logged-in user's personal record.");
-                    if (person.Islocked == true)
+                    if (person.Islocked == true && !isRejectedCgApplication)
                         return UploadFailure("Your personal information is locked.");
 
                     var today = DateTime.Today;

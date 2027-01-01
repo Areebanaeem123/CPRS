@@ -68,6 +68,7 @@ export function EligibilityDialog({ membership, onAgree, onClose }: { membership
   const [verificationStatus, setVerificationStatus] = useState<'idle' | 'verifying' | 'error'>('idle')
   const [instituteId, setInstituteId] = useState('')
   const [instituteSearch, setInstituteSearch] = useState('')
+  const selectedInstituteRef = useRef<{ id: number; name: string } | null>(null)
   const [instituteDropdownOpen, setInstituteDropdownOpen] = useState(false)
   const [highlightedInstituteIndex, setHighlightedInstituteIndex] = useState(0)
   const [programCategoryId, setProgramCategoryId] = useState('')
@@ -91,11 +92,32 @@ export function EligibilityDialog({ membership, onAgree, onClose }: { membership
     : ''
   const detailsComplete = Number(instituteId) > 0 && Number(programCategoryId) > 0 && Number(batchYear) >= 1975 && sessionId !== '' && completionYear !== '' && Number.isInteger(completionYearNumber) && completionYearNumber >= minimumCompletionYear && completionYearNumber <= currentYear
   const canAgree = membership !== 'Computing Graduate' || (nceacAccredited && detailsComplete && lookups !== null && !lookupError)
+  const agreeDisabledReasons = membership !== 'Computing Graduate' ? [] : [
+    ...(!nceacAccredited ? ['Confirm that your university is NCEAC-accredited.'] : []),
+    ...(Number(instituteId) <= 0 ? ['Select a university from the search suggestions; typed text alone is not selected.'] : []),
+    ...(Number(programCategoryId) <= 0 ? ['Select a program.'] : []),
+    ...(Number(batchYear) < 1975 ? ['Select a valid batch year.'] : []),
+    ...(sessionId === '' ? ['Select a session.'] : []),
+    ...(completionYear === '' ? ['Enter your completion year.'] : []),
+    ...(completionYear !== '' && !Number.isInteger(completionYearNumber) ? ['Completion year must be a whole number.'] : []),
+    ...(completionYear !== '' && batchYear !== '' && completionYearNumber < minimumCompletionYear ? [`Completion year must be ${minimumCompletionYear} or later for this batch.`] : []),
+    ...(completionYear !== '' && Number.isInteger(completionYearNumber) && completionYearNumber > currentYear ? [`Completion year cannot be later than ${currentYear}.`] : []),
+    ...(!lookups && !lookupError ? ['University and program choices are still loading.'] : []),
+    ...(Boolean(lookupError) ? [`Eligibility choices could not be loaded: ${lookupError}`] : []),
+  ]
 
   const clearVerificationError = () => {
     setSubmitError('')
     setCanRetry(false)
     setVerificationStatus('idle')
+  }
+
+  const selectInstitute = (id: number, name: string) => {
+    clearVerificationError()
+    selectedInstituteRef.current = { id, name }
+    setInstituteId(String(id))
+    setInstituteSearch(name)
+    setInstituteDropdownOpen(false)
   }
 
   useEffect(() => {
@@ -205,6 +227,7 @@ export function EligibilityDialog({ membership, onAgree, onClose }: { membership
                   clearVerificationError()
                   setNceacAccredited(checked)
                   if (!checked) {
+                    selectedInstituteRef.current = null
                     setInstituteId('')
                     setInstituteSearch('')
                     setProgramCategoryId('')
@@ -237,8 +260,16 @@ export function EligibilityDialog({ membership, onAgree, onClose }: { membership
                           onBlur={() => setInstituteDropdownOpen(false)}
                           onChange={(event) => {
                             clearVerificationError()
-                            setInstituteSearch(event.target.value)
-                            setInstituteId('')
+                            const value = event.target.value
+                            const selectedInstitute = selectedInstituteRef.current
+                            const stillSelected = selectedInstitute !== null &&
+                              value.trim().replace(/\s+/g, ' ').toLocaleLowerCase() ===
+                              selectedInstitute.name.trim().replace(/\s+/g, ' ').toLocaleLowerCase()
+                            setInstituteSearch(value)
+                            if (!stillSelected) {
+                              selectedInstituteRef.current = null
+                              setInstituteId('')
+                            }
                             setHighlightedInstituteIndex(0)
                             setInstituteDropdownOpen(true)
                           }}
@@ -253,10 +284,7 @@ export function EligibilityDialog({ membership, onAgree, onClose }: { membership
                             } else if (event.key === 'Enter' && instituteDropdownOpen && filteredInstitutes[highlightedInstituteIndex]) {
                               event.preventDefault()
                               const selected = filteredInstitutes[highlightedInstituteIndex]
-                              clearVerificationError()
-                              setInstituteId(String(selected.id))
-                              setInstituteSearch(selected.name)
-                              setInstituteDropdownOpen(false)
+                              selectInstitute(selected.id, selected.name)
                             } else if (event.key === 'Escape') {
                               setInstituteDropdownOpen(false)
                             }
@@ -276,14 +304,12 @@ export function EligibilityDialog({ membership, onAgree, onClose }: { membership
                                 className={`eligibility-university-option${highlightedInstituteIndex === index ? ' highlighted' : ''}`}
                                 role="option"
                                 aria-selected={instituteId === String(option.id)}
-                                onMouseDown={(event) => event.preventDefault()}
-                                onMouseEnter={() => setHighlightedInstituteIndex(index)}
-                                onClick={() => {
-                                  clearVerificationError()
-                                  setInstituteId(String(option.id))
-                                  setInstituteSearch(option.name)
-                                  setInstituteDropdownOpen(false)
+                                onPointerDown={(event) => {
+                                  event.preventDefault()
+                                  selectInstitute(option.id, option.name)
                                 }}
+                                onMouseEnter={() => setHighlightedInstituteIndex(index)}
+                                onClick={() => selectInstitute(option.id, option.name)}
                               >
                                 {option.name}
                               </div>
@@ -387,6 +413,14 @@ export function EligibilityDialog({ membership, onAgree, onClose }: { membership
                 <CheckCircle2 size={16} /> {verificationStatus === 'verifying' ? 'Verifying with AAS...' : isSubmitting ? 'Starting application…' : 'I agree that I am eligible for this Membership'}
             </button>
         </div>
+        {agreeDisabledReasons.length > 0 && (
+          <p className="wizard-error" role="status">
+            {agreeDisabledReasons.join(' ')}
+          </p>
+        )}
+        {verificationStatus === 'error' && submitError && (
+          <p className="wizard-error" role="alert">{submitError}</p>
+        )}
       </div>
     </div>
   )

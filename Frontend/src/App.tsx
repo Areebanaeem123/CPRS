@@ -73,7 +73,7 @@ const cgTimelineStageState = (stageId: number, timeline: CgOverviewTimelineData)
   let completedThrough = Math.max(0, Math.min(7, applicationStatus))
   let rejectedStage = 0
 
-  if (timeline.verificationStatus === 3 && applicationStatus >= 3) {
+  if (timeline.verificationStatus === 3) {
     completedThrough = 3
     rejectedStage = 4
   } else if (applicationStatus === 4) {
@@ -336,6 +336,7 @@ function App() {
   const [paidChallanSubmitting, setPaidChallanSubmitting] = useState(false)
   const [paidChallanInputKey, setPaidChallanInputKey] = useState(0)
   const [isViewingSubmittedCgApplication, setIsViewingSubmittedCgApplication] = useState(false)
+  const [isEditingRejectedCgApplication, setIsEditingRejectedCgApplication] = useState(false)
   const activeApplication = applications.find((application) => application.id === activeApplicationId)
 
   useEffect(() => {
@@ -488,6 +489,23 @@ function App() {
     setActiveMembership('Computing Graduate')
     setActiveApplicationId(null)
     setIsViewingSubmittedCgApplication(true)
+    setIsEditingRejectedCgApplication(false)
+    setNotice('')
+    navigate('My application', true)
+  }
+
+  const openRejectedCgApplication = async () => {
+    try {
+      const timeline = await getCgOverviewTimeline()
+      setCgOverviewTimeline(timeline)
+      setCgOverviewTimelineError('')
+    } catch (error) {
+      setCgOverviewTimelineError(errorMessage(error))
+    }
+    setActiveMembership('Computing Graduate')
+    setActiveApplicationId(null)
+    setIsViewingSubmittedCgApplication(false)
+    setIsEditingRejectedCgApplication(true)
     setNotice('')
     navigate('My application', true)
   }
@@ -500,6 +518,10 @@ function App() {
         setCgCardState(state)
         if (state === 'submitted') {
           openSubmittedCgApplication()
+          return
+        }
+        if (state === 'rejected') {
+          await openRejectedCgApplication()
           return
         }
         if (state === 'started') {
@@ -540,6 +562,7 @@ function App() {
   const applyFor = (membership: Membership) => {
     const submittedApplication = applications.find((application) => application.membership === membership && application.draft)
     setIsViewingSubmittedCgApplication(false)
+    setIsEditingRejectedCgApplication(false)
     setActiveMembership(membership)
     setActiveApplicationId(submittedApplication?.id ?? null)
     if (!submittedApplication) {
@@ -660,6 +683,7 @@ function App() {
   const submitApplication = () => {
     if (!activeMembership) return
     setShowDraftNotice(false)
+    setIsEditingRejectedCgApplication(false)
     if (activeMembership === 'Computing Graduate') setCgCardState('submitted')
     const id = crypto.randomUUID()
     const submittedDraft = { ...(drafts[activeMembership] ?? {}) }
@@ -683,6 +707,7 @@ function App() {
     setActiveMembership(null)
     setActiveApplicationId(null)
     setIsViewingSubmittedCgApplication(false)
+    setIsEditingRejectedCgApplication(false)
     setCgCardState('loading')
     setDrafts({})
     setProfileData({})
@@ -960,13 +985,18 @@ function App() {
                             <div className="cg-timeline-copy">
                               <strong>{stage.name}</strong>
                               <span className="cg-timeline-status">{stateLabel}</span>
-                              {stage.id === 4 && stageState === 'rejected' && cgOverviewTimeline.verificationComment?.trim() && <p className="cg-timeline-comment">{cgOverviewTimeline.verificationComment}</p>}
                             </div>
                           </li>
                         )
                       })}
                     </ol>
                   </section>
+                  {cgTimelineStageState(4, cgOverviewTimeline) === 'rejected' && (
+                    <section className="wizard-error cg-rejection-overview" role="alert" aria-label="Application rejection reason">
+                      <p>{cgOverviewTimeline.verificationComment?.trim() || 'No rejection reason was provided.'}</p>
+                      <button type="button" className="button-secondary" onClick={() => { void openRejectedCgApplication() }}>Edit application</button>
+                    </section>
+                  )}
                   {cgTimelineStageState(5, cgOverviewTimeline) === 'pending' && (
                     <section className="panel cg-fee-challan" aria-labelledby="cg-fee-challan-heading">
                       <div className="cg-fee-challan-heading">
@@ -1005,7 +1035,7 @@ function App() {
                     <h2>{item.name}</h2>
                     <p>{item.description}</p>
                     <button className="forest-button" onClick={() => { void handleMembershipApply(item.name) }} disabled={item.name === 'Computing Graduate' && cgCardState === 'loading'}>{item.name === 'Computing Graduate'
-                      ? cgCardState === 'loading' ? 'Checking…' : cgCardState === 'error' ? 'Retry' : cgCardState === 'notApplied' ? 'Apply' : cgCardState === 'started' ? 'Continue' : cgCardState === 'submitted' ? 'View my application' : applications.some((application) => application.membership === item.name && application.draft) ? 'View submitted application' : 'Apply for this membership'
+                      ? cgCardState === 'loading' ? 'Checking…' : cgCardState === 'error' ? 'Retry' : cgCardState === 'notApplied' ? 'Apply for this membership' : cgCardState === 'started' ? 'Continue' : cgCardState === 'submitted' ? 'View my application' : cgCardState === 'rejected' ? 'Edit application' : applications.some((application) => application.membership === item.name && application.draft) ? 'View submitted application' : 'Apply for this membership'
                       : applications.some((application) => application.membership === item.name && application.draft) ? 'View submitted application' : 'Apply for this membership'} <ArrowRight size={15} /></button>
                   </article>
                 ))}
@@ -1018,9 +1048,9 @@ function App() {
           )}
 
           {section === 'My application' && activeMembership && <>
-            <div className="welcome-row"><div><div className="eyebrow">MEMBERSHIP APPLICATION</div><h1>{activeMembership}</h1><p>{isViewingSubmittedCgApplication || activeApplication?.membership === activeMembership ? 'This submitted application is available in view-only mode.' : 'Complete each step below. You can go back and edit any completed step before submitting.'}</p></div></div>
+            <div className="welcome-row"><div><div className="eyebrow">MEMBERSHIP APPLICATION</div><h1>{activeMembership}</h1><p>{isViewingSubmittedCgApplication || activeApplication?.membership === activeMembership ? 'This submitted application is available in view-only mode.' : isEditingRejectedCgApplication ? 'Update your application details, then submit it for review.' : 'Complete each step below. You can go back and edit any completed step before submitting.'}</p></div></div>
             {activeMembership === 'Computing Graduate' || activeMembership === 'Computing Associate' || activeMembership === 'Computing Professional'
-              ? <MembershipApplication key={`${activeMembership}-${isViewingSubmittedCgApplication ? 'database-submitted' : activeApplication?.id ?? 'draft'}`} membership={activeMembership} draft={activeApplication?.membership === activeMembership ? activeApplication.draft ?? {} : drafts[activeMembership] ?? {}} readOnly={isViewingSubmittedCgApplication || activeApplication?.membership === activeMembership} onChange={(next) => updateApplicationDraft(activeMembership, next)} onCancel={() => { setActiveMembership(null); setActiveApplicationId(null); setIsViewingSubmittedCgApplication(false); navigate('Overview') }} onSubmit={submitApplication} onLoadBasicInfo={loadCgBasicInformation} onSaveBasicInfo={saveCgBasicInformation} onLoadMailingInfo={loadCgMailingInformation} onLoadMailingOptions={loadCgMailingOptions} onSaveMailingInfo={saveCgMailingInformation} />
+              ? <MembershipApplication key={`${activeMembership}-${isViewingSubmittedCgApplication ? 'database-submitted' : isEditingRejectedCgApplication ? 'rejected' : activeApplication?.id ?? 'draft'}`} membership={activeMembership} draft={activeApplication?.membership === activeMembership ? activeApplication.draft ?? {} : drafts[activeMembership] ?? {}} readOnly={isViewingSubmittedCgApplication || activeApplication?.membership === activeMembership} rejectionComment={isEditingRejectedCgApplication ? cgOverviewTimeline?.verificationComment ?? (cgOverviewTimelineError ? 'Unable to load the rejection reason.' : null) : undefined} onChange={(next) => updateApplicationDraft(activeMembership, next)} onCancel={() => { setActiveMembership(null); setActiveApplicationId(null); setIsViewingSubmittedCgApplication(false); navigate('Overview') }} onSubmit={submitApplication} onLoadBasicInfo={loadCgBasicInformation} onSaveBasicInfo={saveCgBasicInformation} onLoadMailingInfo={loadCgMailingInformation} onLoadMailingOptions={loadCgMailingOptions} onSaveMailingInfo={saveCgMailingInformation} />
               : <div className="panel portal-pending"><span className="support-icon"><GraduationCap size={19} /></span><h2>{activeMembership} portal</h2><p>This membership application is being set up. The Computing Graduate, Computing Professional, and Computing Associate portals are available now.</p><div className="portal-pending-actions"><button className="button-secondary" onClick={() => { setActiveMembership(null); navigate('Overview') }}><ArrowLeft size={15} /> Back to overview</button><button className="button-primary" onClick={() => applyFor('Computing Professional')}>Apply as Computing Professional <ArrowRight size={15} /></button></div></div>}
           </>}
 

@@ -13,6 +13,7 @@ using System.Diagnostics;
 using Microsoft.EntityFrameworkCore.Storage;
 using DTO.Membership;
 using CPRS_Business_Logic.Basic_Information;
+using CPRS_Business_Logic.Applications.Common;
 using CPRS_Computing_Professional_Registration_System.BusinessLogic.Applications.ComputingGraduate;
 using DTO.Basic_Information;
 
@@ -134,9 +135,10 @@ namespace CPRS_Business_Logic.Membership
                                     && m.MembershipCatId == (short)MembershipCategoryEnum.Computing_Graduate)
                                 .OrderByDescending(m => m.CreatedDate)
                                 .ThenByDescending(m => m.Id)
-                                .Select(m => new { m.Status, m.Islocked })
                                 .FirstOrDefault();
-                            if (latestCgApplication != null &&
+                            var rejectedApplicationId = CgRejectedApplication.GetLatestRejectedApplicationId(db, userId);
+                            var isRejectedReapplication = rejectedApplicationId.HasValue;
+                            if (latestCgApplication != null && !isRejectedReapplication &&
                                 (latestCgApplication.Status == (short)MemApplicationStatusEnum.Application_Submission ||
                                  latestCgApplication.Islocked == true))
                             {
@@ -149,18 +151,21 @@ namespace CPRS_Business_Logic.Membership
                             }
 
                             // FIRST Check membership type is "Computer Graduate" application of "LOGGED-IN USER" which is "pending" state and "unlocked"
-                            var membership = db.MembershipApplication
-                                .Where(m => m.PersonId == person.Id
-                                    && m.MembershipCatId == (short)MembershipCategoryEnum.Computing_Graduate
-                                    && m.Islocked != true)
-                                .OrderByDescending(m => m.CreatedDate)
-                                .ThenByDescending(m => m.Id)
-                                .FirstOrDefault();
+                            var membership = isRejectedReapplication
+                                ? db.MembershipApplication.FirstOrDefault(m => m.Id == rejectedApplicationId.Value)
+                                : db.MembershipApplication
+                                    .Where(m => m.PersonId == person.Id
+                                        && m.MembershipCatId == (short)MembershipCategoryEnum.Computing_Graduate
+                                        && m.Islocked != true)
+                                    .OrderByDescending(m => m.CreatedDate)
+                                    .ThenByDescending(m => m.Id)
+                                    .FirstOrDefault();
 
-                            if (membership != null && membership.Status == (short)MemApplicationStatusEnum.Email_Verification)
+                            if (membership != null &&
+                                (isRejectedReapplication || membership.Status == (short)MemApplicationStatusEnum.Email_Verification))
                             {
                                 // Double-submit prevention: check if already in submission or later status
-                                if (membership.Islocked == true)
+                                if (membership.Islocked == true && !isRejectedReapplication)
                                 {
                                     return new JsonReturnDTO
                                     {
@@ -359,22 +364,27 @@ namespace CPRS_Business_Logic.Membership
                                 // insert id in Membership under &  Membership grad qualification  table
 
                                 // Under grad qualification
-                                var hasMatricLink = db.MemUnderGraduateQualification
-                                    .Any(m => m.MembershipId == membership.Id
+                                var matricLink = db.MemUnderGraduateQualification
+                                    .FirstOrDefault(m => m.MembershipId == membership.Id
                                         && m.UnderGraduateId == underGrad10.Id);
-                                if (!hasMatricLink)
+                                if (matricLink == null)
                                 {
-                                    MemUnderGraduateQualification memUnderGradQual = new MemUnderGraduateQualification();
-                                    memUnderGradQual.MembershipId = membership.Id;
-                                    memUnderGradQual.UnderGraduateId = underGrad10.Id;
-                                    memUnderGradQual.Status = (int)StatusEnum.Active;
-                                    db.MemUnderGraduateQualification.Add(memUnderGradQual);
+                                    db.MemUnderGraduateQualification.Add(new MemUnderGraduateQualification
+                                    {
+                                        MembershipId = membership.Id,
+                                        UnderGraduateId = underGrad10.Id,
+                                        Status = (int)StatusEnum.Active
+                                    });
+                                }
+                                else
+                                {
+                                    matricLink.Status = (int)StatusEnum.Active;
                                 }
 
-                                var hasIntermediateLink = db.MemUnderGraduateQualification
-                                    .Any(m => m.MembershipId == membership.Id
+                                var intermediateLink = db.MemUnderGraduateQualification
+                                    .FirstOrDefault(m => m.MembershipId == membership.Id
                                         && m.UnderGraduateId == underGrad12.Id);
-                                if (!hasIntermediateLink)
+                                if (intermediateLink == null)
                                 {
                                     db.MemUnderGraduateQualification.Add(new MemUnderGraduateQualification
                                     {
@@ -383,11 +393,15 @@ namespace CPRS_Business_Logic.Membership
                                         Status = (int)StatusEnum.Active
                                     });
                                 }
+                                else
+                                {
+                                    intermediateLink.Status = (int)StatusEnum.Active;
+                                }
 
-                                var hasGraduateLink = db.MembershipGraduateQualification
-                                    .Any(m => m.MembershipApplicationId == membership.Id
+                                var graduateLink = db.MembershipGraduateQualification
+                                    .FirstOrDefault(m => m.MembershipApplicationId == membership.Id
                                         && m.GraduateQualificationId == gradInfo.Id);
-                                if (!hasGraduateLink)
+                                if (graduateLink == null)
                                 {
                                     db.MembershipGraduateQualification.Add(new MembershipGraduateQualification
                                     {
@@ -396,10 +410,13 @@ namespace CPRS_Business_Logic.Membership
                                         Status = (int)StatusEnum.Active
                                     });
                                 }
+                                else
+                                {
+                                    graduateLink.Status = (int)StatusEnum.Active;
+                                }
 
                                 var memDuration = db.MemberShipDuration
-                                    .Where(m => m.ApplicationId == membership.Id
-                                        && m.Status != (short)StatusEnum.InActive)
+                                    .Where(m => m.ApplicationId == membership.Id)
                                     .OrderByDescending(m => m.EntryDate)
                                     .ThenByDescending(m => m.Id)
                                     .FirstOrDefault();
@@ -436,6 +453,7 @@ namespace CPRS_Business_Logic.Membership
                                 }
                                 else
                                 {
+                                    memDuration.Status = (short)StatusEnum.Pending;
                                     memDuration.EntryDate = DateTime.Now;
                                     memDuration.StartDate = DateTime.Now;
                                     if (memTypeId == (int)MembershipTypeEnum.Life_Time)
@@ -588,11 +606,12 @@ namespace CPRS_Business_Logic.Membership
                                         && m.IsLatest == true)
                                     .OrderByDescending(m => m.Id)
                                     .ToList();
-                                var pendingVerification = verificationRows
-                                    .FirstOrDefault(m => m.Status == (short)StatusEnum.Pending);
+                                var pendingVerification = isRejectedReapplication
+                                    ? null
+                                    : verificationRows.FirstOrDefault(m => m.Status == (short)StatusEnum.Pending);
                                 foreach (var row in verificationRows)
                                 {
-                                    if (row != pendingVerification)
+                                    if (isRejectedReapplication || row != pendingVerification)
                                     {
                                         row.IsLatest = false;
                                     }

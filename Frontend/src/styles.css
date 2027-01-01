@@ -473,6 +473,10 @@ div.metric-card { display: flex; width: 100%; flex-direction: column; align-item
 .wizard-field textarea:focus { outline: 2px solid #07543b33; border-color: #07543b; }
 .computed-input { background: var(--page) !important; color: #07543b !important; font-weight: 600; cursor: default; }
 .wizard-error { margin: 18px 0 0; padding: 12px 14px; border: 1px solid #f0c9c4; border-radius: 8px; background: #fdf1ef; color: #9b2c1f; font-size: 15px; }
+.cg-rejection-notice { margin: 0 0 16px; text-align: left; white-space: pre-wrap; }
+.cg-rejection-overview { display: flex; width: 100%; align-items: flex-start; justify-content: space-between; gap: 16px; text-align: left; }
+.cg-rejection-overview p { flex: 1; margin: 0; text-align: left; white-space: pre-wrap; }
+.cg-rejection-overview .button-secondary { flex: 0 0 auto; }
 .metric-trend .trend-down { transform: rotate(90deg); }
 .profile-reminder .dismiss-button { display: grid; width: 24px; height: 24px; place-items: center; border: 0; background: transparent; color: #69847f; cursor: pointer; }
 .page-content > .profile-reminder, .page-content > .inline-notice { margin-bottom: 20px; }
@@ -769,6 +773,8 @@ div.metric-card { display: flex; width: 100%; flex-direction: column; align-item
   .eligibility-actions button { width: 100%; }
   .cg-fee-challan { padding: 15px; }
   .cg-fee-challan-heading { flex-direction: column; }
+  .cg-rejection-overview { flex-direction: column; }
+  .cg-rejection-overview .button-secondary { width: 100%; }
   .cg-fee-details { align-items: flex-start; flex-direction: column; }
   .cg-fee-details > p { text-align: left; }
   .cg-fee-actions { flex-direction: column; }

@@ -16,6 +16,7 @@ using System.Diagnostics;
 using Microsoft.EntityFrameworkCore;
 using System.Data;
 using CPRS_Computing_Professional_Registration_System.Interfaces.Applications.ComputingGraduate;
+using CPRS_Business_Logic.Applications.Common;
 
 namespace CPRS_Computing_Professional_Registration_System.BusinessLogic.Applications.ComputingGraduate
 {
@@ -59,6 +60,9 @@ namespace CPRS_Computing_Professional_Registration_System.BusinessLogic.Applicat
 
             if (application is null)
                 return "notApplied";
+
+            if (CgRejectedApplication.GetLatestRejectedApplicationId(db, userId).HasValue)
+                return "rejected";
 
             var hasRejectedOrCancelledLatestChange = await db.MemChangeSet
                 .AsNoTracking()
@@ -361,6 +365,7 @@ namespace CPRS_Computing_Professional_Registration_System.BusinessLogic.Applicat
 
             using var db = new CPRS_DatabaseContext();
             using var transaction = db.Database.BeginTransaction(IsolationLevel.Serializable);
+            var isRejectedCgApplication = CgRejectedApplication.GetLatestRejectedApplicationId(db, userId).HasValue;
             var qualification = db.Qualification
                 .Where(item => item.Person.LoginId == userId)
                 .OrderByDescending(item => item.Id)
@@ -376,7 +381,7 @@ namespace CPRS_Computing_Professional_Registration_System.BusinessLogic.Applicat
                 .FirstOrDefault();
             if (graduate is null)
                 return Error("Your saved graduate application could not be found.");
-            if (graduate.IsLocked)
+            if (graduate.IsLocked && !isRejectedCgApplication)
                 return Error("Your graduate qualification is locked and cannot be changed.");
 
             if (model.IsAffiliated)
@@ -723,10 +728,11 @@ namespace CPRS_Computing_Professional_Registration_System.BusinessLogic.Applicat
 
                     try
                     {
+                        var isRejectedCgApplication = CgRejectedApplication.GetLatestRejectedApplicationId(db, UserId).HasValue;
                         var person = db.Person.SingleOrDefault(m => m.LoginId == UserId);
                         if (person != null)
                         {
-                            if (person.Islocked == true)
+                            if (person.Islocked == true && !isRejectedCgApplication)
                             {
                                 return new JsonReturnDTO { icon = JsonIconEnum.error.ToString(), message = "your Personnal information is locked", title = "Error" };
                             }
@@ -740,7 +746,7 @@ namespace CPRS_Computing_Professional_Registration_System.BusinessLogic.Applicat
                             {
                                 return new JsonReturnDTO { icon = JsonIconEnum.error.ToString(), message = "Choose whether you are currently employed.", title = "Error" };
                             }
-                            if (activeExperiences.Any(experience => experience.IsLocked == true))
+                            if (!isRejectedCgApplication && activeExperiences.Any(experience => experience.IsLocked == true))
                             {
                                 return new JsonReturnDTO { icon = JsonIconEnum.error.ToString(), message = "Your employment information is locked and cannot be changed.", title = "Error" };
                             }
@@ -1490,6 +1496,7 @@ namespace CPRS_Computing_Professional_Registration_System.BusinessLogic.Applicat
 
             using var db = new CPRS_DatabaseContext();
             using var transaction = db.Database.BeginTransaction(IsolationLevel.Serializable);
+            var isRejectedCgApplication = CgRejectedApplication.GetLatestRejectedApplicationId(db, userId).HasValue;
             var qualification = db.Qualification
                 .Where(item => item.Person.LoginId == userId)
                 .OrderByDescending(item => item.Id)
@@ -1512,7 +1519,7 @@ namespace CPRS_Computing_Professional_Registration_System.BusinessLogic.Applicat
                     item.ProgramCat.ProgramLevel.StudyYears == studyYears)
                 .OrderByDescending(item => item.Id)
                 .FirstOrDefault();
-            if (education?.Islocked == true)
+            if (education?.Islocked == true && !isRejectedCgApplication)
                 return Error("This qualification is locked and cannot be changed.");
 
             var existingDocument = education is null
@@ -1739,8 +1746,7 @@ namespace CPRS_Computing_Professional_Registration_System.BusinessLogic.Applicat
             {
                 using (CPRS_DatabaseContext db = new CPRS_DatabaseContext())
                 {
-
-
+                    var isRejectedCgApplication = CgRejectedApplication.GetLatestRejectedApplicationId(db, userId).HasValue;
                     var qualification = db.GraduateQualification
                         .AsNoTracking()
                         .Where(m => m.Qualification.Person.LoginId == userId
@@ -1778,7 +1784,7 @@ namespace CPRS_Computing_Professional_Registration_System.BusinessLogic.Applicat
                         model.CompletionYear = qualification.CompletionYear;
                         model.DegreeAwardingInstituteID = qualification.DegreeAwardingInstituteID;
                         model.IsAffiliated = qualification.IsAffiliated ?? false;
-                        model.IsLocked = qualification.IsLocked;
+                        model.IsLocked = qualification.IsLocked && !isRejectedCgApplication;
                         model.IsAccredited = qualification.IsAccreditated;
                         model.Institute = qualification.InstituteName;
 
