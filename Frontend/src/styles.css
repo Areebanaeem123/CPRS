@@ -677,7 +677,7 @@ div.metric-card { display: flex; width: 100%; flex-direction: column; align-item
 .cg-fee-column-actions button { width: 100%; min-height: 42px; justify-content: center; }
 .cg-paid-challan-form { display: grid; gap: 8px; margin-top: 16px; padding: 14px; border: 1px solid var(--line); border-radius: 8px; background: #fbfcfc; }
 .cg-paid-challan-form label { color: #405766; font-size: 13px; font-weight: 600; }
-.cg-paid-challan-form input[type="file"], .cg-paid-challan-form input[type="text"] { width: 100%; min-height: 40px; padding: 8px; border: 1px solid #dfe6e8; border-radius: 6px; background: #fff; color: #405766; font: inherit; }
+.cg-paid-challan-form input[type="file"], .cg-paid-challan-form input[type="text"], .cg-paid-challan-form input[type="date"], .cg-paid-challan-form input[type="number"], .cg-paid-challan-form select { width: 100%; min-height: 40px; padding: 8px; border: 1px solid #dfe6e8; border-radius: 6px; background: #fff; color: #405766; font: inherit; }
 .cg-paid-challan-form small { color: #73818c; font-size: 12px; }
 .cg-paid-challan-form button { min-height: 42px; justify-content: center; }
 .cg-paid-challan-form button:disabled { cursor: not-allowed; opacity: .55; }

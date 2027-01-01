@@ -377,6 +377,10 @@ namespace DTO.Membership
         public string? ApplicantIdentity { get; set; }
         public string? MembershipType { get; set; }
         public string? Duration { get; set; }
+        public int? SelectedBankTypeId { get; set; }
+        public string? BankAddress { get; set; }
+        public DateTime? DepositDate { get; set; }
+        public int? DepositAmount { get; set; }
         public bool CanUploadPaidChallan { get; set; }
         public short? FeeVerificationStatus { get; set; }
         public string? FeeVerificationComment { get; set; }

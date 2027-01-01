@@ -547,6 +547,10 @@ export type CgFeeChallan = {
     applicantIdentity: string | null
     membershipType: string | null
     duration: string | null
+    selectedBankTypeId: number | null
+    bankAddress: string | null
+    depositDate: string | null
+    depositAmount: number | null
     canUploadPaidChallan: boolean
     feeVerificationStatus: number | null
     feeVerificationComment: string | null
@@ -555,9 +559,23 @@ export type CgFeeChallan = {
 export const getCgFeeChallan = () =>
     request<CgFeeChallan>('/api/computing-graduate/fee-challan')
 
-export const submitCgPaidChallan = (file: File, bankAddress: string) => {
+export type CgPaidChallanBankOption = { id: number; name: string }
+
+export const getCgPaidChallanBankOptions = () =>
+    request<CgPaidChallanBankOption[]>('/api/computing-graduate/fee-challan/banks')
+
+export const submitCgPaidChallan = (
+    file: File,
+    bankTypeId: number,
+    depositDate: string,
+    depositAmount: number,
+    bankAddress: string,
+) => {
     const form = new FormData()
     form.append('paidChallan', file)
+    form.append('bankTypeId', String(bankTypeId))
+    form.append('depositDate', depositDate)
+    form.append('depositAmount', String(depositAmount))
     form.append('bankAddress', bankAddress)
     return request<{ title: string; icon: string; message: string }>('/api/computing-graduate/fee-challan/paid-copy', form)
 }

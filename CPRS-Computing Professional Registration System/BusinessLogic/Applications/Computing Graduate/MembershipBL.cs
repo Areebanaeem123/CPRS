@@ -1368,14 +1368,16 @@ namespace CPRS_Business_Logic.Membership
                 var bankDetail = db.BankDetails
                     .AsNoTracking()
                     .Where(m => m.ApplicationId == application.Id
-                        && m.Status != (short)StatusEnum.InActive
-                        && m.BankType.Status == (short)StatusEnum.Active
-                        && m.BankType.IsUsed == true)
+                        && m.Status != (short)StatusEnum.InActive)
                     .OrderByDescending(m => m.EntryDate)
                     .ThenByDescending(m => m.Id)
                     .Select(m => new
                     {
                         m.Id,
+                        m.BankTypeId,
+                        m.BankDetails1,
+                        m.DepositDate,
+                        m.DepositAmount,
                         m.TotalAmount,
                         m.TotalAmountInEnglish,
                         PaymentType = m.PaymentType.Name,
@@ -1424,8 +1426,14 @@ namespace CPRS_Business_Logic.Membership
                         : application.PassportNumber,
                     MembershipType = application.MembershipType,
                     Duration = duration.HasValue ? (duration.Value ? "Life Time" : "1 Year") : null,
+                    SelectedBankTypeId = bankDetail?.BankTypeId,
+                    BankAddress = bankDetail?.BankDetails1,
+                    DepositDate = bankDetail?.DepositDate,
+                    DepositAmount = bankDetail?.DepositAmount,
                     CanUploadPaidChallan = bankDetail != null &&
                         (feeVerification?.Status == (short)StatusEnum.Rejected ||
+                         (feeVerification?.Status == (short)StatusEnum.Pending &&
+                          (!bankDetail.DepositDate.HasValue || !bankDetail.DepositAmount.HasValue)) ||
                          (feeVerification == null && !hasPaidChallan)),
                     FeeVerificationStatus = feeVerification?.Status,
                     FeeVerificationComment = feeVerification?.Status == (short)StatusEnum.Rejected
@@ -1435,7 +1443,18 @@ namespace CPRS_Business_Logic.Membership
             }
         }
 
-        public JsonReturnDTO SubmitCgPaidChallan(string userId, byte[] paidChallan, string contentType, string? bankAddress)
+        public List<DropDownList> GetCgPaidChallanBankOptions()
+        {
+            using var db = new CPRS_DatabaseContext();
+            return db.BankType
+                .AsNoTracking()
+                .Where(bank => bank.IsUsed == true)
+                .OrderBy(bank => bank.Name)
+                .Select(bank => new DropDownList { Id = bank.Id, Name = bank.Name })
+                .ToList();
+        }
+
+        public JsonReturnDTO SubmitCgPaidChallan(string userId, int bankTypeId, DateTime? depositDate, int? depositAmount, byte[] paidChallan, string contentType, string? bankAddress)
         {
             if (string.IsNullOrWhiteSpace(userId))
             {
@@ -1444,6 +1463,10 @@ namespace CPRS_Business_Logic.Membership
             if (!IsValidPaidChallanImage(paidChallan, contentType))
             {
                 return new JsonReturnDTO { icon = JsonIconEnum.error.ToString(), title = "Unable to submit fee details.", message = "Upload a JPG or PNG image that is 500 KB or smaller." };
+            }
+            if (bankTypeId <= 0 || !depositDate.HasValue || depositAmount is null or <= 0)
+            {
+                return new JsonReturnDTO { icon = JsonIconEnum.error.ToString(), title = "Unable to submit fee details.", message = "Select a bank, enter the deposit date, and enter an amount greater than zero." };
             }
 
             using var db = new CPRS_DatabaseContext();
@@ -1477,9 +1500,7 @@ namespace CPRS_Business_Logic.Membership
 
             var bankDetail = db.BankDetails
                 .Where(m => m.ApplicationId == application.Id
-                    && m.Status != (short)StatusEnum.InActive
-                    && m.BankType.Status == (short)StatusEnum.Active
-                    && m.BankType.IsUsed == true)
+                    && m.Status != (short)StatusEnum.InActive)
                 .OrderByDescending(m => m.EntryDate)
                 .ThenByDescending(m => m.Id)
                 .FirstOrDefault();
@@ -1488,19 +1509,33 @@ namespace CPRS_Business_Logic.Membership
                 return new JsonReturnDTO { icon = JsonIconEnum.error.ToString(), title = "Unable to submit fee details.", message = "The accepted application does not have an active fee challan." };
             }
 
-            var feeVerification = db.MemChangeSet
+            var feeVerificationRows = db.MemChangeSet
                 .Where(m => m.ApplicationId == application.Id
                     && m.MemStatus.StatusNavigation.EnumId == (int)MemApplicationStatusEnum.Fee_Verification
                     && m.IsLatest == true)
                 .OrderByDescending(m => m.EntryDate)
                 .ThenByDescending(m => m.Id)
-                .FirstOrDefault();
+                .ToList();
+            var feeVerification = feeVerificationRows.FirstOrDefault();
+            foreach (var duplicate in feeVerificationRows.Skip(1))
+            {
+                duplicate.IsLatest = false;
+            }
             var isRejectedResubmission = feeVerification?.Status == (short)StatusEnum.Rejected;
+            var isIncompletePendingResubmission = feeVerification?.Status == (short)StatusEnum.Pending &&
+                (!bankDetail.DepositDate.HasValue || !bankDetail.DepositAmount.HasValue);
             var hasPaidChallan = db.BankDetailChallan.Any(m => m.BankDetailId == bankDetail.Id
                 && (m.Status == null || m.Status != (short)StatusEnum.InActive));
-            if (!isRejectedResubmission && (feeVerification != null || hasPaidChallan))
+            var isFirstSubmission = feeVerification == null && !hasPaidChallan;
+            if (!isRejectedResubmission && !isIncompletePendingResubmission && !isFirstSubmission)
             {
                 return new JsonReturnDTO { icon = JsonIconEnum.error.ToString(), title = "Unable to submit fee details.", message = "Fee details have already been submitted or are being verified." };
+            }
+
+            var selectedBank = db.BankType.FirstOrDefault(bank => bank.Id == bankTypeId && bank.IsUsed == true);
+            if (selectedBank == null)
+            {
+                return new JsonReturnDTO { icon = JsonIconEnum.error.ToString(), title = "Unable to submit fee details.", message = "Choose an available bank." };
             }
 
             var feeSubmissionStatusId = db.MembershipStatusLevel
@@ -1521,45 +1556,74 @@ namespace CPRS_Business_Logic.Membership
             }
 
             var now = DateTime.Now;
-            bankDetail.BankDetails1 = string.IsNullOrWhiteSpace(bankAddress) ? bankDetail.BankDetails1 : bankAddress.Trim();
-            db.BankDetailChallan.Add(new BankDetailChallan
-            {
-                PaidChallan = paidChallan,
-                EntryDate = now,
-                Status = (short)StatusEnum.Active,
-                BankDetailId = bankDetail.Id
-            });
+            bankDetail.BankTypeId = selectedBank.Id;
+            bankDetail.BankDetails1 = string.IsNullOrWhiteSpace(bankAddress) ? null : bankAddress.Trim();
+            bankDetail.DepositDate = depositDate.Value;
+            bankDetail.DepositAmount = depositAmount.Value;
+            bankDetail.EntryDate = now;
 
-            var previousFeeSubmissions = db.MemChangeSet
+            var paidChallanRow = db.BankDetailChallan
+                .Where(m => m.BankDetailId == bankDetail.Id)
+                .OrderByDescending(m => m.EntryDate)
+                .ThenByDescending(m => m.Id)
+                .FirstOrDefault();
+            if (paidChallanRow == null)
+            {
+                db.BankDetailChallan.Add(new BankDetailChallan
+                {
+                    PaidChallan = paidChallan,
+                    EntryDate = now,
+                    Status = (short)StatusEnum.Active,
+                    BankDetailId = bankDetail.Id
+                });
+            }
+            else
+            {
+                paidChallanRow.PaidChallan = paidChallan;
+                paidChallanRow.EntryDate = now;
+                paidChallanRow.Status = (short)StatusEnum.Active;
+            }
+
+            var feeSubmissionRows = db.MemChangeSet
                 .Where(m => m.ApplicationId == application.Id
-                    && m.MemStatus.StatusNavigation.EnumId == (int)MemApplicationStatusEnum.FeeChallan_Submission
-                    && m.IsLatest == true)
+                    && m.MemStatus.StatusNavigation.EnumId == (int)MemApplicationStatusEnum.FeeChallan_Submission)
+                .OrderByDescending(m => m.IsLatest)
+                .ThenByDescending(m => m.EntryDate)
+                .ThenByDescending(m => m.Id)
                 .ToList();
-            foreach (var previous in previousFeeSubmissions)
+            var feeSubmission = feeSubmissionRows.FirstOrDefault();
+            foreach (var duplicate in feeSubmissionRows.Skip(1))
             {
-                previous.IsLatest = false;
+                duplicate.IsLatest = false;
             }
-            db.MemChangeSet.Add(new MemChangeSet
+            if (feeSubmission == null)
             {
-                ApplicationId = application.Id,
-                MemStatusId = feeSubmissionStatusId,
-                Status = (short)StatusEnum.Active,
-                EntryDate = now,
-                IsLatest = true
-            });
+                feeSubmission = new MemChangeSet
+                {
+                    ApplicationId = application.Id,
+                    MemStatusId = feeSubmissionStatusId
+                };
+                db.MemChangeSet.Add(feeSubmission);
+            }
+            feeSubmission.MemStatusId = feeSubmissionStatusId;
+            feeSubmission.Status = (short)StatusEnum.Active;
+            feeSubmission.EntryDate = now;
+            feeSubmission.IsLatest = true;
 
-            if (feeVerification != null)
+            if (feeVerification == null)
             {
-                feeVerification.IsLatest = false;
+                feeVerification = new MemChangeSet
+                {
+                    ApplicationId = application.Id,
+                    MemStatusId = feeVerificationStatusId
+                };
+                db.MemChangeSet.Add(feeVerification);
             }
-            db.MemChangeSet.Add(new MemChangeSet
-            {
-                ApplicationId = application.Id,
-                MemStatusId = feeVerificationStatusId,
-                Status = (short)StatusEnum.Pending,
-                EntryDate = now,
-                IsLatest = true
-            });
+            feeVerification.MemStatusId = feeVerificationStatusId;
+            feeVerification.Status = (short)StatusEnum.Pending;
+            feeVerification.Comment = null;
+            feeVerification.EntryDate = now;
+            feeVerification.IsLatest = true;
 
             application.Status = (short)MemApplicationStatusEnum.FeeChallan_Submission;
             db.SaveChanges();

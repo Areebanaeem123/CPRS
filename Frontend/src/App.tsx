@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { MembershipApplication, type Draft } from './MembershipApplication'
 import { EligibilityDialog } from './EligibilityDialog'
-import { applyForCG, forgotPassword, getBasicInformation as getBasicInformationApi, getCgApplicationCardState, getCgApplicationExists, getCgFeeChallan, getCgOverviewTimeline, getMailingCities, getMailingDistricts, getMailingInformation as getMailingInformationApi, getMailingProvinces, getCurrentUser, login, logout, register, resetPassword, saveBasicInformation as saveBasicInformationApi, saveMailingInformation as saveMailingInformationApi, submitCgPaidChallan, type AddressLookupOption, type AuthUser, type BasicInfoPayload, type CgApplicationCardState, type CgFeeChallan as CgFeeChallanData, type CgOverviewTimeline as CgOverviewTimelineData, type MailingInfoPayload } from './api'
+import { applyForCG, forgotPassword, getBasicInformation as getBasicInformationApi, getCgApplicationCardState, getCgApplicationExists, getCgFeeChallan, getCgPaidChallanBankOptions, getCgOverviewTimeline, getMailingCities, getMailingDistricts, getMailingInformation as getMailingInformationApi, getMailingProvinces, getCurrentUser, login, logout, register, resetPassword, saveBasicInformation as saveBasicInformationApi, saveMailingInformation as saveMailingInformationApi, submitCgPaidChallan, type AddressLookupOption, type AuthUser, type BasicInfoPayload, type CgApplicationCardState, type CgFeeChallan as CgFeeChallanData, type CgOverviewTimeline as CgOverviewTimelineData, type CgPaidChallanBankOption, type MailingInfoPayload } from './api'
 import {
   ArrowLeft,
   ArrowRight,
@@ -325,6 +325,11 @@ function App() {
   const [cgFeeChallan, setCgFeeChallan] = useState<CgFeeChallanData | null>(null)
   const [cgFeeChallanError, setCgFeeChallanError] = useState('')
   const [paidChallanFile, setPaidChallanFile] = useState<File | null>(null)
+  const [paidChallanBanks, setPaidChallanBanks] = useState<CgPaidChallanBankOption[]>([])
+  const [paidChallanBankError, setPaidChallanBankError] = useState('')
+  const [paidChallanBankTypeId, setPaidChallanBankTypeId] = useState<number | ''>('')
+  const [paidChallanDepositDate, setPaidChallanDepositDate] = useState('')
+  const [paidChallanDepositAmount, setPaidChallanDepositAmount] = useState('')
   const [paidChallanBankAddress, setPaidChallanBankAddress] = useState('')
   const [paidChallanError, setPaidChallanError] = useState('')
   const [paidChallanMessage, setPaidChallanMessage] = useState('')
@@ -392,13 +397,21 @@ function App() {
 
   const handlePaidChallanSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (!cgFeeChallan?.canUploadPaidChallan || !paidChallanFile || paidChallanSubmitting) return
+    const amount = Number(paidChallanDepositAmount)
+    if (!cgFeeChallan?.canUploadPaidChallan || !paidChallanFile || paidChallanBankTypeId === '' ||
+      !paidChallanDepositDate || !Number.isInteger(amount) || amount <= 0 || paidChallanSubmitting) return
 
     setPaidChallanSubmitting(true)
     setPaidChallanError('')
     setPaidChallanMessage('')
     try {
-      const result = await submitCgPaidChallan(paidChallanFile, paidChallanBankAddress)
+      const result = await submitCgPaidChallan(
+        paidChallanFile,
+        paidChallanBankTypeId,
+        paidChallanDepositDate,
+        amount,
+        paidChallanBankAddress,
+      )
       setPaidChallanMessage(result.message)
       setPaidChallanFile(null)
       setPaidChallanInputKey((key) => key + 1)
@@ -429,9 +442,24 @@ function App() {
         if ((timeline?.applicationStatus !== 4 && timeline?.applicationStatus !== 5) || timeline.verificationStatus !== 1) return
         try {
           const challan = await getCgFeeChallan()
-          if (active) setCgFeeChallan(challan)
+          if (active) {
+            setCgFeeChallan(challan)
+            setPaidChallanBankTypeId(challan.selectedBankTypeId ?? '')
+            setPaidChallanDepositDate(challan.depositDate?.slice(0, 10) ?? '')
+            setPaidChallanDepositAmount(challan.depositAmount == null ? '' : String(challan.depositAmount))
+            setPaidChallanBankAddress(challan.bankAddress ?? '')
+          }
         } catch (error) {
           if (active) setCgFeeChallanError(errorMessage(error))
+        }
+        try {
+          const banks = await getCgPaidChallanBankOptions()
+          if (active) {
+            setPaidChallanBanks(banks)
+            setPaidChallanBankError('')
+          }
+        } catch (error) {
+          if (active) setPaidChallanBankError(errorMessage(error))
         }
       })
       .catch((error: unknown) => {
@@ -869,6 +897,35 @@ function App() {
                           }}
                         />
                         <small id="cg-paid-challan-file-help">Required. JPG or PNG, maximum size 500 KB.</small>
+                        {paidChallanBankError && <p className="wizard-error" role="alert">Unable to load bank options: {paidChallanBankError}</p>}
+                        <label htmlFor="cg-paid-challan-bank">Bank <span className="required-star">*</span></label>
+                        <select
+                          id="cg-paid-challan-bank"
+                          required
+                          value={paidChallanBankTypeId}
+                          onChange={(event) => setPaidChallanBankTypeId(event.currentTarget.value ? Number(event.currentTarget.value) : '')}
+                        >
+                          <option value="" disabled>Select a bank</option>
+                          {paidChallanBanks.map((bank) => <option key={bank.id} value={bank.id}>{bank.name}</option>)}
+                        </select>
+                        <label htmlFor="cg-paid-challan-date">Deposit date <span className="required-star">*</span></label>
+                        <input
+                          id="cg-paid-challan-date"
+                          type="date"
+                          required
+                          value={paidChallanDepositDate}
+                          onChange={(event) => setPaidChallanDepositDate(event.currentTarget.value)}
+                        />
+                        <label htmlFor="cg-paid-challan-amount">Deposit amount <span className="required-star">*</span></label>
+                        <input
+                          id="cg-paid-challan-amount"
+                          type="number"
+                          min="1"
+                          step="1"
+                          required
+                          value={paidChallanDepositAmount}
+                          onChange={(event) => setPaidChallanDepositAmount(event.currentTarget.value)}
+                        />
                         <label htmlFor="cg-paid-challan-address">Bank address (optional)</label>
                         <input
                           id="cg-paid-challan-address"
@@ -877,7 +934,7 @@ function App() {
                           onChange={(event) => setPaidChallanBankAddress(event.currentTarget.value)}
                         />
                         {paidChallanError && <p className="wizard-error" role="alert">{paidChallanError}</p>}
-                        <button type="submit" className="button-primary" disabled={!paidChallanFile || paidChallanSubmitting}>
+                        <button type="submit" className="button-primary" disabled={!paidChallanFile || paidChallanBankTypeId === '' || !paidChallanDepositDate || !Number.isInteger(Number(paidChallanDepositAmount)) || Number(paidChallanDepositAmount) <= 0 || paidChallanSubmitting}>
                           {paidChallanSubmitting ? 'Submitting…' : 'Submit Paid Challan'}
                         </button>
                       </form>

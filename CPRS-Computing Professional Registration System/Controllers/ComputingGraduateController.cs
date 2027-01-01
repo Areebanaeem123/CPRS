@@ -415,10 +415,30 @@ public sealed class ComputingGraduateController(
         }
     }
 
+    [HttpGet("fee-challan/banks")]
+    public IActionResult GetCgPaidChallanBankOptions()
+    {
+        if (string.IsNullOrWhiteSpace(currentUser.UserId))
+            return Unauthorized();
+
+        try
+        {
+            return Ok(membershipBL.GetCgPaidChallanBankOptions());
+        }
+        catch (Exception exception)
+        {
+            logger.LogError(exception, "Unable to load CG paid-challan bank options for the current user.");
+            return StatusCode(StatusCodes.Status500InternalServerError, new { message = "Unable to load bank options." });
+        }
+    }
+
     [HttpPost("fee-challan/paid-copy")]
     [RequestSizeLimit(600 * 1024)]
     public async Task<IActionResult> SubmitCgPaidChallan(
         [FromForm] IFormFile? paidChallan,
+        [FromForm] int? bankTypeId,
+        [FromForm] DateTime? depositDate,
+        [FromForm] int? depositAmount,
         [FromForm] string? bankAddress,
         CancellationToken cancellationToken)
     {
@@ -429,12 +449,14 @@ public sealed class ComputingGraduateController(
             return BadRequest(new { message = "A paid challan image is required." });
         if (paidChallan.Length > 500 * 1024)
             return BadRequest(new { message = "The paid challan image must be 500 KB or smaller." });
+        if (!bankTypeId.HasValue || bankTypeId.Value <= 0 || !depositDate.HasValue || !depositAmount.HasValue || depositAmount.Value <= 0)
+            return BadRequest(new { message = "Select a bank, enter the deposit date, and enter an amount greater than zero." });
 
         try
         {
             await using var buffer = new MemoryStream();
             await paidChallan.CopyToAsync(buffer, cancellationToken);
-            var result = membershipBL.SubmitCgPaidChallan(userId, buffer.ToArray(), paidChallan.ContentType, bankAddress);
+            var result = membershipBL.SubmitCgPaidChallan(userId, bankTypeId.Value, depositDate, depositAmount, buffer.ToArray(), paidChallan.ContentType, bankAddress);
             return result.icon == JsonIconEnum.error.ToString() ? BadRequest(result) : Ok(result);
         }
         catch (Exception exception)
