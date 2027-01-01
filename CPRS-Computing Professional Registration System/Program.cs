@@ -13,6 +13,8 @@ using Interfaces.Institute;
 using Interfaces.Program;
 using CPRS_Computing_Professional_Registration_System.BusinessLogic.Applications.ComputingGraduate;
 using CPRS_Computing_Professional_Registration_System.Interfaces.Applications.ComputingGraduate;
+using CPRS_Business_Logic.Applications.Common;
+using Interfaces.Applications.Common;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Data.SqlClient;
 
@@ -77,6 +79,7 @@ builder.Services.AddCors(options => options.AddPolicy("Frontend", policy =>
 builder.Services.AddOpenApi();
 builder.Services.AddScoped<CPRS_Computing_Professional_Registration_System.BusinessLogic.Applications.ComputingGraduate.QualificationBL>();
 builder.Services.AddScoped<Interfaces.Membership.IMembershipBL, CPRS_Business_Logic.Membership.MembershipBL>();
+builder.Services.AddScoped<IBankFeeBL, BankFeeBL>();
 var app = builder.Build();
 
 

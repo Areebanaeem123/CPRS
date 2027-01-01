@@ -1,5 +1,6 @@
 using CPRS_Computing_Professional_Registration_System.Interfaces;
 using CPRS_Computing_Professional_Registration_System.Interfaces.Applications.ComputingGraduate;
+using Interfaces.Applications.Common;
 using CPRS_Computing_Professional_Registration_System.DTOs.Applications.ComputingGraduate;
 using DTO.Membership;
 using DTO.Basic_Information;
@@ -28,6 +29,7 @@ public sealed class ComputingGraduateController(
     IProgramBL programBL,
     IQualificationBL qualificationBL,
     IMembershipBL membershipBL,
+    IBankFeeBL bankFeeBL,
     ILogger<ComputingGraduateController> logger) : ControllerBase
 {
     [HttpGet("lookups/aas")]
@@ -403,7 +405,7 @@ public sealed class ComputingGraduateController(
 
         try
         {
-            var challan = membershipBL.GetCgFeeChallan(userId);
+            var challan = bankFeeBL.GetCgFeeChallan(userId);
             return challan == null
                 ? NotFound(new { message = "No accepted Computing Graduate challan is available for this account." })
                 : Ok(challan);
@@ -423,7 +425,7 @@ public sealed class ComputingGraduateController(
 
         try
         {
-            return Ok(membershipBL.GetCgPaidChallanBankOptions());
+            return Ok(bankFeeBL.GetCgPaidChallanBankOptions());
         }
         catch (Exception exception)
         {
@@ -456,7 +458,7 @@ public sealed class ComputingGraduateController(
         {
             await using var buffer = new MemoryStream();
             await paidChallan.CopyToAsync(buffer, cancellationToken);
-            var result = membershipBL.SubmitCgPaidChallan(userId, bankTypeId.Value, depositDate, depositAmount, buffer.ToArray(), paidChallan.ContentType, bankAddress);
+            var result = bankFeeBL.SubmitCgPaidChallan(userId, bankTypeId.Value, depositDate, depositAmount, buffer.ToArray(), paidChallan.ContentType, bankAddress);
             return result.icon == JsonIconEnum.error.ToString() ? BadRequest(result) : Ok(result);
         }
         catch (Exception exception)
